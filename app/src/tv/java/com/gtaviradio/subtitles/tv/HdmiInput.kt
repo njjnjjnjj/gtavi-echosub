@@ -8,16 +8,26 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-internal object RedmiHdmi2 {
-    private const val INPUT_SETTING = "current_source_for_tvplayer"
-    private const val HDMI_2 = 24
+internal enum class HdmiInput(val port: Int, val sourceId: Int, val accessibility: Boolean) {
+    MITV(3, 25, true),
+    REDMI(2, 24, false);
 
-    fun isSupported(): Boolean =
-        Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) &&
-            Build.DEVICE == "beekeeper" && Build.MODEL == "MiTV-MFFU1" &&
-            Build.VERSION.SDK_INT == 34
+    val label get() = "HDMI $port"
 
-    fun isSelected(context: Context): Boolean = source(context) == HDMI_2
+    companion object {
+        private const val INPUT_SETTING = "current_source_for_tvplayer"
+
+        fun detect(manufacturer: String, device: String, model: String, sdk: Int): HdmiInput? = when {
+            !manufacturer.equals("Xiaomi", ignoreCase = true) -> null
+            device == "alita" && model == "MiTV-MFTP0" && sdk == 28 -> MITV
+            device == "beekeeper" && model == "MiTV-MFFU1" && sdk == 34 -> REDMI
+            else -> null
+        }
+
+        val current by lazy { detect(Build.MANUFACTURER, Build.DEVICE, Build.MODEL, Build.VERSION.SDK_INT) }
+    }
+
+    fun isSelected(context: Context) = source(context) == sourceId
 
     fun observeSelection(context: Context) = callbackFlow {
         val resolver = context.contentResolver

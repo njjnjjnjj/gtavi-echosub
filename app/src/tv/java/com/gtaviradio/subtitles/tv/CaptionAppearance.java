@@ -16,11 +16,13 @@ final class CaptionAppearance {
         }
     }
 
+    final CaptionMode mode;
     final Size size;
     final int bottomMarginDp;
     final int offsetMs;
 
-    private CaptionAppearance(Size size, int bottomMarginDp, int offsetMs) {
+    private CaptionAppearance(CaptionMode mode, Size size, int bottomMarginDp, int offsetMs) {
+        this.mode = mode;
         this.size = size;
         this.bottomMarginDp = bottomMarginDp;
         this.offsetMs = offsetMs;
@@ -29,9 +31,15 @@ final class CaptionAppearance {
     static CaptionAppearance read(Context context) {
         SharedPreferences prefs = preferences(context);
         int index = Math.max(0, Math.min(Size.values().length - 1, prefs.getInt("size", Size.MEDIUM.ordinal())));
-        return new CaptionAppearance(Size.values()[index],
-                Math.max(0, Math.min(160, prefs.getInt("bottom_margin_dp", 32))),
+        int mode = Math.floorMod(prefs.getInt("caption_mode", 0), CaptionMode.values().length);
+        return new CaptionAppearance(CaptionMode.values()[mode], Size.values()[index],
+                Math.max(0, Math.min(160, prefs.getInt("bottom_margin_dp", 0))),
                 Math.max(-500, Math.min(500, prefs.getInt("offset_ms", 0))));
+    }
+
+    static void changeMode(Context context) {
+        int next = (read(context).mode.ordinal() + 1) % CaptionMode.values().length;
+        preferences(context).edit().putInt("caption_mode", next).apply();
     }
 
     static void changeSize(Context context) {

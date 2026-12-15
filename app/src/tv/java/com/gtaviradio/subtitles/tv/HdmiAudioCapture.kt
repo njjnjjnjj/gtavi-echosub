@@ -14,16 +14,26 @@ import com.gtaviradio.subtitles.audio.CaptureStreamInput
 import com.gtaviradio.subtitles.audio.CaptureStreamListener
 import com.gtaviradio.subtitles.audio.CaptureTier
 
-internal class HdmiAudioCapture(private val context: Context) : CaptureStreamInput {
+internal class HdmiAudioCapture(private val context: Context, private val port: HdmiInput) : CaptureStreamInput {
     @Volatile private var recording: AudioRecord? = null
 
     @SuppressLint("MissingPermission")
     override fun runCaptureLoop(listener: CaptureStreamListener) {
+        try {
+            capture(listener)
+        } catch (failure: RuntimeException) {
+            Log.w(TAG, "${port.label} capture unavailable", failure)
+            listener.onCaptureFatal(failure.message ?: "${port.label} 录音失败")
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun capture(listener: CaptureStreamListener) {
         val audio = context.getSystemService(AudioManager::class.java)
         val hdmi = audio.getDevices(AudioManager.GET_DEVICES_INPUTS)
             .firstOrNull { it.type == AudioDeviceInfo.TYPE_HDMI }
-        if (hdmi == null || !RedmiHdmi2.isSelected(context)) {
-            listener.onCaptureFatal("HDMI 2 音频输入不可用")
+        if (hdmi == null || !port.isSelected(context)) {
+            listener.onCaptureFatal("${port.label} 音频输入不可用")
             return
         }
 
@@ -36,7 +46,7 @@ internal class HdmiAudioCapture(private val context: Context) : CaptureStreamInp
         val builder = AudioRecord.Builder()
             .setAudioSource(MediaRecorder.AudioSource.UNPROCESSED)
             .setAudioFormat(format)
-            .setBufferSizeInBytes(maxOf(16384, AudioRecord.getMinBufferSize(
+            .setBufferSizeInBytes(maxOf(32768, AudioRecord.getMinBufferSize(
                 SAMPLE_RATE, channelMask, AudioFormat.ENCODING_PCM_16BIT
             )))
         if (Build.VERSION.SDK_INT >= 31) builder.setContext(context)
@@ -49,29 +59,33 @@ internal class HdmiAudioCapture(private val context: Context) : CaptureStreamInp
             input.startRecording()
             SystemClock.sleep(200)
             check(input.routedDevice?.id == hdmi.id) { "实际录音路由不是选定的 HDMI" }
-            if (!RedmiHdmi2.isSelected(context) || Thread.currentThread().isInterrupted) return
+            if (!port.isSelected(context) || Thread.currentThread().isInterrupted) return
 
             listener.onStreamStarted(CaptureTier(
-                id = "HDMI2", tierNum = 1, description = "HDMI 2 数字音频",
+                id = "HDMI${port.port}", tierNum = 1, description = "${port.label} 数字音频",
                 source = MediaRecorder.AudioSource.UNPROCESSED, sampleRate = SAMPLE_RATE,
                 encoding = AudioFormat.ENCODING_PCM_16BIT, channels = 1,
                 channelMask = AudioFormat.CHANNEL_IN_MONO, isIndexMask = false,
                 preferredDeviceId = hdmi.id, experimental = false
             ))
-            Log.i(TAG, "HDMI 2, input=${hdmi.id}, session=${input.audioSessionId}, PCM 48000 Hz stereo")
+            Log.i(TAG, "${port.label}, input=${hdmi.id}, session=${input.audioSessionId}, PCM 48000 Hz stereo")
 
             val stereo = ShortArray(3840)
             val mono = ShortArray(stereo.size / 2)
             var measuredFrames = 0
             var measuredPeak = 0
             var nextMeasurement = SystemClock.elapsedRealtime() + 2000
-            while (!Thread.currentThread().isInterrupted && RedmiHdmi2.isSelected(context)) {
+            while (!Thread.currentThread().isInterrupted && port.isSelected(context)) {
+                if (input.routedDevice?.id != hdmi.id) {
+                    listener.onCaptureFatal("HDMI 音频路由已断开")
+                    return
+                }
                 val count = input.read(stereo, 0, stereo.size, AudioRecord.READ_NON_BLOCKING)
                 if (count < 0) {
                     if (recording === input) listener.onCaptureFatal("HDMI 读取失败 ($count)")
                     return
                 }
-                if (!RedmiHdmi2.isSelected(context) || recording !== input) return
+                if (!port.isSelected(context) || recording !== input) return
                 if (input.routedDevice?.id != hdmi.id) {
                     listener.onCaptureFatal("HDMI 音频路由已断开")
                     return
@@ -90,15 +104,16 @@ internal class HdmiAudioCapture(private val context: Context) : CaptureStreamInp
                         input.activeRecordingConfiguration?.isClientSilenced
                     } else null
                     Log.d(TAG, "HDMI frames=$measuredFrames, peak=$measuredPeak, systemSilenced=$silenced")
+                    if (measuredFrames == 0) {
+                        listener.onCaptureFatal("HDMI 没有音频帧，请检查信号源")
+                        return
+                    }
                     measuredFrames = 0
                     measuredPeak = 0
                     nextMeasurement = now + 2000
                 }
                 SystemClock.sleep(12)
             }
-        } catch (failure: RuntimeException) {
-            Log.w(TAG, "HDMI 2 capture unavailable", failure)
-            listener.onCaptureFatal(failure.message ?: "HDMI 2 录音失败")
         } finally {
             recorder?.release()
             recording = null

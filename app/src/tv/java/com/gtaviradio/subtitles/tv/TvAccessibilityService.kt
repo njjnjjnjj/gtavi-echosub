@@ -67,6 +67,9 @@ class TvAccessibilityService : AccessibilityService() {
         stop()
         if (connected === this) {
             Log.i("EchoSubTv", "Accessibility disconnected")
+            if (TvMode.read(TvMode.preferences(this)) == TvMode.HDMI && HdmiInput.current?.accessibility == true) {
+                stopService(Intent(this, TvSubtitleService::class.java))
+            }
             connected = null
             state.value = Status.DISCONNECTED
         }
@@ -93,6 +96,7 @@ class TvAccessibilityService : AccessibilityService() {
         private var connected: TvAccessibilityService? = null
         private val state = MutableStateFlow(Status.DISCONNECTED)
         val status = state.asStateFlow()
+        internal fun hdmiRenderer() = connected?.let { CaptionRenderer(it, accessibility = true) }
         fun startDemo(delayed: Boolean = false) = connected?.start(delayed)
         fun stopDemo() = connected?.stop()
     }

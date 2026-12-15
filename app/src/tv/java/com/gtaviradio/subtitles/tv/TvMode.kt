@@ -7,7 +7,7 @@ internal enum class TvMode(val label: String) {
     OFF("已关闭"),
     DEMO("模拟双语字幕"),
     LAN("局域网 UDP 字幕"),
-    HDMI("27U HDMI 2 独立识别");
+    HDMI("HDMI 直采识别");
 
     companion object {
         const val KEY = "mode"

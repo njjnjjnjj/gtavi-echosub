@@ -20,9 +20,9 @@ internal suspend fun playDemo(
         if (!canContinue()) return
         val appearance = CaptionAppearance.read(context)
         val cue = DemoSubtitleTimeline.displayAt(SystemClock.elapsedRealtime() - startedAt, appearance.offsetMs)
-        val signature = "${appearance.size}:${appearance.bottomMarginDp}"
+        val signature = "${appearance.mode}:${appearance.size}:${appearance.bottomMarginDp}"
         if (cue != previous || signature != previousAppearance) {
-            renderer.show(TvCaption(cue.text, cue.source))
+            renderer.show(TvCaption(cue.text, cue.source).tagged(cue.pack))
             previous = cue
             previousAppearance = signature
         }

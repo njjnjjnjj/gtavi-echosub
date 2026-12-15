@@ -35,6 +35,7 @@ class TvSubtitleActivity : ComponentActivity() {
     private lateinit var permission: Button
     private lateinit var demo: Button
     private lateinit var source: Button
+    private lateinit var language: Button
     private lateinit var size: Button
     private lateinit var margin: TextView
     private lateinit var offset: TextView
@@ -105,15 +106,22 @@ class TvSubtitleActivity : ComponentActivity() {
         body.addView(panel(controls), LinearLayout.LayoutParams(0, -1, 1f))
         body.addView(panel(right), LinearLayout.LayoutParams(0, -1, 1.1f).apply { leftMargin = dp(16) })
 
+        val input = HdmiInput.current
+        val direct = input?.let {
+            controls.addView(section("游戏字幕  /  ${it.label}"))
+            button("启动 ${it.label} 直采识别") { prepareStart(TvMode.HDMI, true) }.also { key ->
+                controls.addView(key)
+            }
+        }
+        controls.addView(button("停止所有字幕") { stopAll() })
+        status = text("", 14f, WHITE).apply { setPadding(dp(4), dp(3), dp(4), dp(6)) }
+        controls.addView(status)
+        controls.addView(button("无障碍服务设置") { openAccessibility() })
         controls.addView(section("无障碍 Demo"))
         demo = button("先退后台，5 秒后显示") { startAccessible(true, delayed = true) }
         controls.addView(demo)
         controls.addView(button("先显示字幕，再退后台") { startAccessible(true) })
         controls.addView(button("在本页测试") { startAccessible(false) })
-        controls.addView(button("停止所有字幕") { stopAll() })
-        status = text("", 14f, WHITE).apply { setPadding(dp(4), dp(3), dp(4), dp(6)) }
-        controls.addView(status)
-        controls.addView(button("无障碍服务设置") { openAccessibility() })
         controls.addView(section("普通悬浮窗"))
         source = button("") { cycleSource() }
         controls.addView(source)
@@ -127,16 +135,18 @@ class TvSubtitleActivity : ComponentActivity() {
             setBackgroundResource(com.gtaviradio.subtitles.R.drawable.tv_sunset)
         }
         preview = CaptionView(this)
-        scene.addView(preview, android.widget.FrameLayout.LayoutParams(-1, -1).apply { bottomMargin = dp(12) })
-        right.addView(scene, LinearLayout.LayoutParams(-1, dp(118)).apply { bottomMargin = dp(10) })
+        scene.addView(preview, android.widget.FrameLayout.LayoutParams(-1, -1).apply { bottomMargin = 0 })
+        right.addView(scene, LinearLayout.LayoutParams(-1, dp(98)).apply { bottomMargin = dp(10) })
+        language = button("") { CaptionAppearance.changeMode(this); updateStatus() }
+        right.addView(language)
         size = button("") { CaptionAppearance.changeSize(this); updateStatus() }
         right.addView(size)
         margin = adjustment(right, "底部边距") { CaptionAppearance.adjustMargin(this, it * 8) }
-        offset = adjustment(right, "模拟偏移") { CaptionAppearance.adjustOffset(this, it * 50) }
+        offset = adjustment(right, "时间偏移") { CaptionAppearance.adjustOffset(this, it * 50) }
         right.addView(text("方向键移动  ·  确认键调整  ·  自动保存", 13f, MUTED))
         setContentView(root)
         preview.post { updatePreview() }
-        demo.requestFocus()
+        (direct ?: demo).requestFocus()
         lifecycleScope.launch {
             TvAccessibilityService.status.collect { state ->
                 if (state == Status.READY) message = ""
@@ -205,6 +215,7 @@ class TvSubtitleActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        TvSubtitleService.homeVisible.value = true
         startAfterStop = false
         if (TvAccessibilityService.status.value == Status.WAITING) {
             TvAccessibilityService.stopDemo()
@@ -223,6 +234,7 @@ class TvSubtitleActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        TvSubtitleService.homeVisible.value = false
         if (startAfterStop && !isChangingConfigurations && !isFinishing) {
             startAfterStop = false
             Log.i("EchoSubTv", "Activity stopped, scheduling demo")
@@ -248,16 +260,15 @@ class TvSubtitleActivity : ComponentActivity() {
 
     private fun selectedMode(): TvMode = TvMode.values().firstOrNull {
         it.name == prefs.getString("selected_source", TvMode.DEMO.name) && it != TvMode.OFF &&
-            (it != TvMode.HDMI || RedmiHdmi2.isSupported())
+            it != TvMode.HDMI
     } ?: TvMode.DEMO
 
     private fun cycleSource() {
-        val modes = listOfNotNull(TvMode.DEMO, TvMode.LAN, TvMode.HDMI.takeIf { RedmiHdmi2.isSupported() })
+        val modes = listOf(TvMode.DEMO, TvMode.LAN)
         val next = modes[(modes.indexOf(selectedMode()) + 1) % modes.size]
         prefs.edit().putString("selected_source", next.name).apply()
         message = when (next) {
             TvMode.LAN -> "沿用 UDP 18765 接收协议；WebSocket 接口将在后续阶段接入。"
-            TvMode.HDMI -> "仅适配 Redmi 27U HDMI 2，需已有指纹资源包。"
             else -> "模拟字幕每 20 秒循环一次，不连接 PS5，也不加载指纹库。"
         }
         updateStatus()
@@ -265,9 +276,14 @@ class TvSubtitleActivity : ComponentActivity() {
 
     private fun prepareStart(mode: TvMode, background: Boolean) {
         leaveWhenAttached = false
+        if (mode == TvMode.HDMI && HdmiInput.current?.accessibility == true &&
+            TvAccessibilityService.status.value == Status.DISCONNECTED) {
+            openAccessibility()
+            return
+        }
         pendingMode = mode
         backgroundAfterStart = background
-        if (!Settings.canDrawOverlays(this)) {
+        if (!(mode == TvMode.HDMI && HdmiInput.current?.accessibility == true) && !Settings.canDrawOverlays(this)) {
             waitingForOverlay = true
             openOverlaySettings()
             return
@@ -295,13 +311,14 @@ class TvSubtitleActivity : ComponentActivity() {
     private fun continueStart() {
         val mode = pendingMode ?: return
         pendingMode = null
-        if (!Settings.canDrawOverlays(this)) {
+        if (!(mode == TvMode.HDMI && HdmiInput.current?.accessibility == true) && !Settings.canDrawOverlays(this)) {
             backgroundAfterStart = false
             message = "悬浮窗权限不可用，请在系统设置中允许。"
             updateStatus()
             return
         }
         try {
+            TvAccessibilityService.stopDemo()
             prefs.edit().putBoolean(TvSubtitleService.KEY_OVERLAY_READY, false)
                 .remove(TvSubtitleService.KEY_ERROR).apply()
             ContextCompat.startForegroundService(this, Intent(this, TvSubtitleService::class.java)
@@ -350,6 +367,7 @@ class TvSubtitleActivity : ComponentActivity() {
         permission.text = if (allowed) "悬浮窗已允许 · 打开系统设置" else "允许显示在其他应用上层"
         source.text = "字幕来源：${selectedMode().label} · 切换"
         val settings = CaptionAppearance.read(this)
+        language.text = "字幕语言：${settings.mode.label} · 切换"
         size.text = "字幕字号：${settings.size.label} · 切换"
         margin.text = "底部边距：${settings.bottomMarginDp} dp"
         offset.text = "时间偏移：${if (settings.offsetMs > 0) "+" else ""}${settings.offsetMs} ms"
@@ -357,13 +375,16 @@ class TvSubtitleActivity : ComponentActivity() {
         connection.text = "无障碍服务  ·  ${state.label}"
         status.text = when {
             state == Status.ERROR -> "无障碍窗口创建失败，请查看 EchoSubTv 日志。"
-            state == Status.PLAYING -> "正在显示双语字幕。切换 HDMI 后，观察底部计时是否继续。"
+            state == Status.PLAYING -> "正在显示测试字幕。切换 HDMI 后，观察底部计时是否继续。"
             state == Status.WAITING -> "等待 5 秒后显示字幕。"
             state == Status.STARTING -> "正在创建无障碍窗口…"
             message.isNotEmpty() -> message
             prefs.contains(TvSubtitleService.KEY_ERROR) -> prefs.getString(TvSubtitleService.KEY_ERROR, "")
+            TvSubtitleService.running && TvMode.read(prefs) == TvMode.HDMI ->
+                "直采已开启 · ${prefs.getString(TvSubtitleService.KEY_HDMI, "准备中")}。返回游戏后自动恢复。"
             TvSubtitleService.running && TvMode.read(prefs) != TvMode.OFF -> "普通悬浮窗运行中 · ${TvMode.read(prefs).label}"
-            state == Status.DISCONNECTED -> "请启用「EchoSub 字幕测试」。只显示模拟字幕，不读取屏幕或按键。"
+            state == Status.DISCONNECTED -> "请启用「EchoSub 字幕测试」。无障碍服务仅用于显示字幕。"
+            HdmiInput.current != null -> "电台、音乐与 NPC 对话 · 启动后切回游戏，匹配成功时显示字幕。"
             else -> "服务已连接。启动测试后切换 HDMI，观察底部计时。"
         }
         updatePreview()
@@ -372,7 +393,9 @@ class TvSubtitleActivity : ComponentActivity() {
     private fun updatePreview() {
         val display = resources.displayMetrics
         val scale = minOf(display.widthPixels / 1920f, display.heightPixels / 1080f)
-        preview.setCaption(TvCaption("嘿，路上小心。", "Hey, take care out there."), CaptionAppearance.read(this), scale)
+        val appearance = CaptionAppearance.read(this)
+        preview.translationY = -dp(appearance.bottomMarginDp.coerceAtMost(160) / 4).toFloat()
+        preview.setCaption(TvCaption("关掉音乐。", "Turn it off.").tagged("radio", "情感电台"), appearance, scale)
     }
 
     private fun adjustment(parent: LinearLayout, label: String, change: (Int) -> Unit): TextView {

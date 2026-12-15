@@ -16,10 +16,35 @@
 
 ---
 
-## EchoSub · Android TV 双语字幕测试
+## EchoSub · Android TV 本地识别
+
+**小米 MiTV-MFTP0（alita，Android 9）** 使用 HDMI 3 数字输入和无障碍字幕窗口。**Redmi MiTV-MFFU1（beekeeper，Android 14）** 使用 HDMI 2 和普通悬浮窗。其他设备保留模拟及局域网模式。
+
+1. 使用包含下文三套基础资源的 TV APK。将 PS5 接入对应端口，确保声音经 HDMI 输出。
+2. 小米电视按下文启用无障碍服务，Redmi 授予普通悬浮窗权限。在首页选择「启动 HDMI 直采识别」，允许录音并返回游戏。
+3. 小米电视在首页退出 5 秒后开始加载。首次使用要先解压资源。应用仅接收已核对路由的 HDMI 音频，在电视本地匹配电台、歌曲及 NPC 指纹。未匹配或当前没有字幕时，屏幕不显示文字。无需 Remote Play。
+4. 返回 EchoSub 首页会暂停识别，可调整字号、边距与时间偏移（正值延后）。选择「停止所有字幕」结束服务。系统信号源标记有可能保留上次输入，结束游戏后建议主动停止。
+
+在右侧「字幕语言」按确认键，依次切换双语同一行、仅中文、仅原文、双语上下行。缺少翻译时保留可用文本。默认底部边距为 0 dp，已调整过边距的设备沿用原值。单行模式自动缩小长句，仍放不下时省略末尾，可改用上下行。
+
+直采字幕使用系统粗体和黑色描边。金色代表电台或音乐，优先显示曲目关联的电台名。薄荷绿代表路人，浅蓝代表警方电台。警方识别需另外具备对应的扩展库。预览中的「情感电台」仅为样例。
+
+部分 MiTV 固件即使显示已授予录音权限，也可能在 AppOps 中拒绝录音。若出现 `Cannot create AudioRecord`，在已授权的 ADB 主机上检查。仅当机主同意启用 HDMI 采集时执行授权命令，然后重新点击直采。
+
+```bash
+TV=192.168.31.234:5555
+PKG=com.gtaviradio.subtitles.tv
+adb -s "$TV" shell appops get "$PKG" RECORD_AUDIO
+adb -s "$TV" shell pm grant "$PKG" android.permission.RECORD_AUDIO
+adb -s "$TV" shell appops set "$PKG" RECORD_AUDIO allow
+```
+
+若要撤销录音，先停止字幕，再执行 `adb -s "$TV" shell pm revoke "$PKG" android.permission.RECORD_AUDIO`。无障碍服务仅负责显示，无需授予普通悬浮窗权限。
+
+### 字幕窗口测试
 
 - **无障碍 Demo** 使用 `TYPE_ACCESSIBILITY_OVERLAY`。服务不订阅无障碍事件，不获取窗口内容或按键，不要求普通悬浮窗权限。只在手动启动后显示模拟字幕。
-- **普通悬浮窗** 使用前台服务和 `TYPE_APPLICATION_OVERLAY`，需要系统悬浮窗授权。可选择模拟字幕、局域网 UDP 或受支持的 Redmi 27U HDMI 2 采集。
+- **普通悬浮窗** 使用前台服务和 `TYPE_APPLICATION_OVERLAY`，需要系统悬浮窗授权。可选择模拟字幕或局域网 UDP。
 - 右侧调整字号、底部边距和模拟时间偏移（±500 ms，正值延后）。右侧画面仅供预览，实际测试请看屏幕底部每秒更新的计时。Demo 每 20 秒轮播，不录音，不需要指纹包。
 
 安装 TV APK 后，在无障碍设置中启用「EchoSub 字幕测试」。若电视没有设置入口，可在已连接电视的 Linux 机器上使用随包脚本（Android 主用户 0），将地址替换为自己的电视地址。
@@ -38,7 +63,7 @@ bash echosub-tv.sh 192.168.31.234:5555 disable
 
 配置好 JDK 17 与下文所需的 Android SDK / NDK / CMake 后，在 Android Studio 的 **Build Variants** 中将 `app` 选择为 **tvDebug**。新导入项目默认选择 TV flavor；已打开过的项目可能保留旧的选择，需要手动切换。
 
-在仓库根目录也可通过 Gradle Wrapper 构建模拟版并运行单元测试：
+在仓库根目录通过 Gradle Wrapper 构建 TV 调试包并运行单元测试：
 
 ```powershell
 .\gradlew.bat :app:assembleTvDemo :app:testTvDebugUnitTest --no-daemon
@@ -46,7 +71,7 @@ bash echosub-tv.sh 192.168.31.234:5555 disable
 
 不要使用 `assemble` / `assembleDebug` 构建无资源包的模拟版，它们会同时构建手机端，触发 `checkExternalPacks`；`tvRelease` 也需要资源包。
 
-仅 `tvDebug` 允许不带基础指纹包构建，便于验证模拟模式；手机端和 TV Release 仍检查真实资源包。生成的调试包不含缺失的资源，不能用于真实声纹识别。
+`assembleTvDemo` 调用 `assembleTvDebug`。构建前将 `base_packs.zip` 中的 `radio`、`music`、`npc` 三个目录解压至 `resources/apk_assets/packs/`，调试包就会包含真实指纹和字幕。缺少资源时仍可构建调试包测试模拟模式，启动直采会显示缺少基础库。手机端和 TV Release 会在构建时检查资源。
 
 ```powershell
 adb install -r app/build/outputs/apk/tv/debug/app-tv-debug.apk
@@ -176,14 +201,14 @@ Step 1 当前验证状态：TV Debug APK 与设备端测试包已构建成功，
    git clone https://github.com/cuicui-V5/gtavi-radio-zh-android.git
    cd gtavi-radio-zh-android
    ```
-2. 前往本项目的 **[Releases 页面](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases)** 下载预构建资源包 `base_packs.zip`（包含 `radio`、`music`、`npc`），解压到仓库根目录的 `resources/` 文件夹下，保证目录结构如下：
+2. 从上游 [基础包发布页](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/tag/packs-v1.0.0) 下载 `base_packs.zip`，将三个目录解压到 `resources/apk_assets/packs/`，保证目录结构如下：
    ```text
    resources/
    └── apk_assets/
        └── packs/
            ├── radio/   (fp_index.bin, subtitles.sqlite, manifest.json)
            ├── music/   (fp_index.bin, subtitles.sqlite, manifest.json)
-           └── npc/     (fp_index.bin, subtitles.sqlite, conversations.bin, manifest.json)
+           └── npc/     (fp_index.bin, subtitles.sqlite, manifest.json，可选 conversations.bin)
    ```
    *(可选)* 若你本地已有原作者的 `GameSub` 完整包，也可以直接用 `tools/import_gamesub_pack.py` 与 `tools/build_police_pack.py` 一键生成上述资源及 `police_pack.zip`（详见 [DEV_GUIDE.md](DEV_GUIDE.md)）。
 

@@ -61,7 +61,7 @@ internal class CaptionRenderer(private val context: Context, private val accessi
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = bottomMargin
             // Android 12+ blocks touch pass-through above the untrusted overlay opacity limit.
-            alpha = 0.8f
+            alpha = if (accessibility) 1f else 0.8f
             title = "GTA VI EchoSub subtitles"
         }
     }

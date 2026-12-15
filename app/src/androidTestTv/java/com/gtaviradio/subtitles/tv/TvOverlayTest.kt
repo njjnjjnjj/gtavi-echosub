@@ -44,6 +44,15 @@ class TvOverlayTest {
         assertEquals(CaptionRenderer.windowParameters(800, 200, 32).flags, window.flags)
     }
 
+    @Test fun defaultsToBottomAndCyclesLanguages() {
+        assertEquals(0, CaptionAppearance.read(context).bottomMarginDp)
+        for (mode in CaptionMode.values()) {
+            assertEquals(mode, CaptionAppearance.read(context).mode)
+            CaptionAppearance.changeMode(context)
+        }
+        assertEquals(CaptionMode.INLINE, CaptionAppearance.read(context).mode)
+    }
+
     @Test fun settingsArePersistentAndBounded() {
         repeat(30) { CaptionAppearance.adjustMargin(context, 8); CaptionAppearance.adjustOffset(context, 50) }
         assertEquals(160, CaptionAppearance.read(context).bottomMarginDp)
@@ -60,7 +69,7 @@ class TvOverlayTest {
             var firstFocus = 0
             scenario.onActivity { activity ->
                 assertTrue(activity.currentFocus is Button)
-                assertTrue((activity.currentFocus as Button).text.contains("先退后台，5 秒后显示"))
+                assertTrue((activity.currentFocus as Button).text.contains(if (HdmiInput.current == null) "先退后台，5 秒后显示" else "直采识别"))
                 firstFocus = activity.currentFocus!!.id
             }
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)

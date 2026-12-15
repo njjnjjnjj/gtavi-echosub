@@ -6,14 +6,17 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.text.Layout;
 import android.text.StaticLayout;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.CharacterStyle;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.View;
 
 final class CaptionView extends View {
-    private static final int PRIMARY_COLOR = 0xfffafafa;
+    private static final int PRIMARY_COLOR = 0xffffffff;
     private static final int SOURCE_COLOR = 0xffe5e5e5;
-    private static final int OUTLINE_COLOR = 0xff141418;
+    private static final int OUTLINE_COLOR = 0xff080808;
     private final TextPaint primaryPaint = createPaint();
     private final TextPaint sourcePaint = createPaint();
     private StaticLayout primary;
@@ -27,7 +30,7 @@ final class CaptionView extends View {
     }
 
     void setCaption(TvCaption cue, CaptionAppearance appearance, float scale) {
-        this.cue = cue;
+        this.cue = cue.forMode(appearance.mode);
         this.appearance = appearance;
         this.scale = scale;
         layoutText(getWidth(), getHeight());
@@ -43,15 +46,29 @@ final class CaptionView extends View {
         if (cue == null || width < 1 || height < 1) {
             return;
         }
-        int padding = Math.max(2, Math.round(3 * scale));
+        int padding = Math.max(2, Math.round(5 * scale));
         int textWidth = Math.max(1, width - 2 * padding);
         float size = appearance.size.fontPixels * scale;
-        primary = textLayout(cue.text, primaryPaint, textWidth, size, 2);
-        source = sourceLayout(textWidth, size);
-        while (textHeight() > height - 2 * padding && size > 12 * scale) {
-            size -= scale;
-            primary = textLayout(cue.text, primaryPaint, textWidth, size, 2);
+        float minimum = Math.min(size, 23 * scale);
+        String line = cue.title + cue.text;
+        primaryPaint.setTextSize(size);
+        float widthNeeded = primaryPaint.measureText(line);
+        if (widthNeeded > textWidth) size = Math.max(minimum, size * textWidth / widthNeeded);
+        SpannableString styled = new SpannableString(line);
+        if (!cue.title.isEmpty()) {
+            final int color = cue.titleColor;
+            styled.setSpan(new CharacterStyle() {
+                @Override public void updateDrawState(TextPaint paint) {
+                    if (paint.getStyle() == Paint.Style.FILL) paint.setColor(color);
+                }
+            }, 0, cue.title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        int lines = appearance.mode == CaptionMode.STACKED ? 2 : 1;
+        while (true) {
+            primary = textLayout(styled, primaryPaint, textWidth, size, lines);
             source = sourceLayout(textWidth, size);
+            if (textHeight() <= height - 2 * padding || size <= 12 * scale) break;
+            size -= scale;
         }
     }
 
@@ -60,7 +77,7 @@ final class CaptionView extends View {
                 : textLayout(cue.source, sourcePaint, width, primarySize * 0.80f, 1);
     }
 
-    private static StaticLayout textLayout(String text, TextPaint paint, int width, float size, int lines) {
+    private static StaticLayout textLayout(CharSequence text, TextPaint paint, int width, float size, int lines) {
         paint.setTextSize(size);
         return StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
@@ -76,7 +93,7 @@ final class CaptionView extends View {
     }
 
     private float lineGap() {
-        return Math.max(2, Math.round(3 * scale));
+        return Math.max(2, Math.round(2 * scale));
     }
 
     @Override
@@ -84,7 +101,7 @@ final class CaptionView extends View {
         if (primary == null) {
             return;
         }
-        float padding = Math.max(2, Math.round(3 * scale));
+        float padding = Math.max(2, Math.round(5 * scale));
         float y = Math.max(padding, getHeight() - padding - textHeight());
         canvas.save();
         canvas.translate(padding, y);
@@ -97,11 +114,13 @@ final class CaptionView extends View {
     }
 
     private void drawLine(Canvas canvas, StaticLayout layout, TextPaint paint, int color) {
-        paint.setStrokeWidth(Math.max(1.5f, 2.5f * scale));
+        paint.setStrokeWidth(Math.max(2f, paint.getTextSize() * 0.115f));
+        paint.setShadowLayer(2 * scale, 0, 1.5f * scale, 0xdd000000);
         paint.setStrokeJoin(Paint.Join.ROUND);
         paint.setStyle(Paint.Style.STROKE);
         paint.setColor(OUTLINE_COLOR);
         layout.draw(canvas);
+        paint.clearShadowLayer();
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(color);
         layout.draw(canvas);
@@ -109,7 +128,7 @@ final class CaptionView extends View {
 
     private static TextPaint createPaint() {
         TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
-        paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         return paint;
     }
 }

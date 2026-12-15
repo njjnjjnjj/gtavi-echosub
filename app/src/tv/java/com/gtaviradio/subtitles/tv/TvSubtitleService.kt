@@ -22,6 +22,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
 
 class TvSubtitleService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -37,13 +38,19 @@ class TvSubtitleService : Service() {
             return START_NOT_STICKY
         }
         val mode = TvMode.values().firstOrNull { it.name == intent.getStringExtra(EXTRA_MODE) }
-        if (mode == null || mode == TvMode.OFF || !Settings.canDrawOverlays(this)) {
+        val input = HdmiInput.current.takeIf { mode == TvMode.HDMI }
+        val accessible = input?.accessibility == true
+        if (accessible && TvAccessibilityService.status.value == TvAccessibilityService.Status.DISCONNECTED) {
+            fail("请重新启用 EchoSub 无障碍服务")
+            return START_NOT_STICKY
+        }
+        if (mode == null || mode == TvMode.OFF || (!accessible && !Settings.canDrawOverlays(this))) {
             fail("请先在设置主页授予悬浮窗权限。")
             return START_NOT_STICKY
         }
-        if (mode == TvMode.HDMI && (!RedmiHdmi2.isSupported() ||
+        if (mode == TvMode.HDMI && (input == null ||
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)) {
-            fail("本机不支持 HDMI 2 采集，或尚未授予录音权限。")
+            fail("本机不支持 HDMI 采集，或尚未授予录音权限。")
             return START_NOT_STICKY
         }
         try {
@@ -65,7 +72,7 @@ class TvSubtitleService : Service() {
         val previous = worker
         previous?.cancel()
         renderer.clear()
-        prefs.edit().putString(TvMode.KEY, mode.name).putBoolean(KEY_OVERLAY_READY, false)
+        prefs.edit().remove(KEY_HDMI).putString(TvMode.KEY, mode.name).putBoolean(KEY_OVERLAY_READY, false)
             .remove(KEY_ERROR).apply()
         worker = scope.launch {
             previous?.join()
@@ -75,7 +82,15 @@ class TvSubtitleService : Service() {
                     TvMode.LAN -> TvLanReceiver.captions().collect { cue ->
                         renderer.show(cue.caption, cue.durationMs)
                     }
-                    TvMode.HDMI -> HdmiRecognitionSession(applicationContext).run { renderer.show(it) }
+                    TvMode.HDMI -> {
+                        val output = if (accessible) checkNotNull(TvAccessibilityService.hdmiRenderer()) {
+                            "无障碍服务已断开"
+                        } else renderer
+                        HdmiRecognitionSession(applicationContext, checkNotNull(input)).run(homeVisible, { detail ->
+                            Log.i(TAG, "${input.label} $detail")
+                            prefs.edit().putString(KEY_HDMI, detail).apply()
+                        }) { output.show(it) }
+                    }
                     TvMode.OFF -> Unit
                 }
             } catch (cancelled: CancellationException) {
@@ -134,6 +149,8 @@ class TvSubtitleService : Service() {
     }
 
     companion object {
+        internal val homeVisible = MutableStateFlow(false)
+        const val KEY_HDMI = "hdmi_status"
         var running = false
             private set
         const val ACTION_START = "com.gtaviradio.subtitles.tv.START"
