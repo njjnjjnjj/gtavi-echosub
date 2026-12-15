@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -21,6 +22,7 @@ class TvAccessibilityService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        Log.i("EchoSubTv", "Accessibility connected")
         connected = this
         state.value = Status.READY
     }
@@ -28,12 +30,19 @@ class TvAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
     override fun onInterrupt() = stop()
 
-    private fun start() {
+    private fun start(delayed: Boolean) {
         stop()
-        state.value = Status.STARTING
+        state.value = if (delayed) Status.WAITING else Status.STARTING
         worker = scope.launch {
             try {
+                if (delayed) {
+                    Log.i("EchoSubTv", "Waiting 5s without overlay")
+                    delay(5_000)
+                    state.value = Status.STARTING
+                }
+                Log.i("EchoSubTv", "Adding accessibility overlay")
                 playDemo(this@TvAccessibilityService, renderer) {
+                    Log.i("EchoSubTv", "Accessibility overlay attached")
                     state.value = Status.PLAYING
                 }
             } catch (cancelled: CancellationException) {
@@ -47,6 +56,7 @@ class TvAccessibilityService : AccessibilityService() {
     }
 
     private fun stop() {
+        if (worker != null) Log.i("EchoSubTv", "Stop demo at ${state.value}")
         worker?.cancel()
         worker = null
         renderer.clear()
@@ -56,6 +66,7 @@ class TvAccessibilityService : AccessibilityService() {
     private fun disconnect() {
         stop()
         if (connected === this) {
+            Log.i("EchoSubTv", "Accessibility disconnected")
             connected = null
             state.value = Status.DISCONNECTED
         }
@@ -73,7 +84,7 @@ class TvAccessibilityService : AccessibilityService() {
     }
 
     enum class Status(val label: String) {
-        DISCONNECTED("未连接"), READY("已连接"), STARTING("正在创建窗口"),
+        DISCONNECTED("未连接"), READY("已连接"), WAITING("等待显示"), STARTING("正在创建窗口"),
         PLAYING("测试中"), ERROR("窗口创建失败")
     }
 
@@ -82,7 +93,7 @@ class TvAccessibilityService : AccessibilityService() {
         private var connected: TvAccessibilityService? = null
         private val state = MutableStateFlow(Status.DISCONNECTED)
         val status = state.asStateFlow()
-        fun startDemo() = connected?.start()
+        fun startDemo(delayed: Boolean = false) = connected?.start(delayed)
         fun stopDemo() = connected?.stop()
     }
 }

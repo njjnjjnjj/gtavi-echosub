@@ -60,7 +60,7 @@ class TvOverlayTest {
             var firstFocus = 0
             scenario.onActivity { activity ->
                 assertTrue(activity.currentFocus is Button)
-                assertTrue((activity.currentFocus as Button).text.contains("启动测试并退到后台"))
+                assertTrue((activity.currentFocus as Button).text.contains("先退后台，5 秒后显示"))
                 firstFocus = activity.currentFocus!!.id
             }
             InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)

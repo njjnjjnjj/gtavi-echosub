@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
@@ -28,6 +29,7 @@ import androidx.core.content.ContextCompat
 
 class TvSubtitleActivity : ComponentActivity() {
     private lateinit var connection: TextView
+    private var startAfterStop = false
     private var leaveWhenAttached = false
     private lateinit var status: TextView
     private lateinit var permission: Button
@@ -104,8 +106,9 @@ class TvSubtitleActivity : ComponentActivity() {
         body.addView(panel(right), LinearLayout.LayoutParams(0, -1, 1.1f).apply { leftMargin = dp(16) })
 
         controls.addView(section("无障碍 Demo"))
-        demo = button("启动测试并退到后台") { startAccessible(true) }
+        demo = button("先退后台，5 秒后显示") { startAccessible(true, delayed = true) }
         controls.addView(demo)
+        controls.addView(button("先显示字幕，再退后台") { startAccessible(true) })
         controls.addView(button("在本页测试") { startAccessible(false) })
         controls.addView(button("停止所有字幕") { stopAll() })
         status = text("", 14f, WHITE).apply { setPadding(dp(4), dp(3), dp(4), dp(6)) }
@@ -165,19 +168,29 @@ class TvSubtitleActivity : ComponentActivity() {
         updateStatus()
     }
 
-    private fun startAccessible(background: Boolean) {
+    private fun startAccessible(background: Boolean, delayed: Boolean = false) {
         if (TvAccessibilityService.status.value == Status.DISCONNECTED) {
             openAccessibility()
             return
         }
         stopAll()
         message = ""
-        leaveWhenAttached = background
-        TvAccessibilityService.startDemo()
+        if (delayed) {
+            startAfterStop = true
+            Log.i("EchoSubTv", "Moving task to background before demo")
+            if (!moveTaskToBack(true)) {
+                startAfterStop = false
+                message = "无法退到后台，请重试。"
+            }
+        } else {
+            leaveWhenAttached = background
+            TvAccessibilityService.startDemo()
+        }
         updateStatus()
     }
 
     private fun stopAll() {
+        startAfterStop = false
         leaveWhenAttached = false
         backgroundAfterStart = false
         pendingMode = null
@@ -192,6 +205,11 @@ class TvSubtitleActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        startAfterStop = false
+        if (TvAccessibilityService.status.value == Status.WAITING) {
+            TvAccessibilityService.stopDemo()
+            message = "已返回首页，取消延迟测试。"
+        }
         prefs.registerOnSharedPreferenceChangeListener(preferenceListener)
         updateStatus()
         backgroundWhenReady()
@@ -201,6 +219,15 @@ class TvSubtitleActivity : ComponentActivity() {
         prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         leaveWhenAttached = false
         super.onPause()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (startAfterStop && !isChangingConfigurations && !isFinishing) {
+            startAfterStop = false
+            Log.i("EchoSubTv", "Activity stopped, scheduling demo")
+            TvAccessibilityService.startDemo(delayed = true)
+        }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -331,6 +358,7 @@ class TvSubtitleActivity : ComponentActivity() {
         status.text = when {
             state == Status.ERROR -> "无障碍窗口创建失败，请查看 EchoSubTv 日志。"
             state == Status.PLAYING -> "正在显示双语字幕。切换 HDMI 后，观察底部计时是否继续。"
+            state == Status.WAITING -> "等待 5 秒后显示字幕。"
             state == Status.STARTING -> "正在创建无障碍窗口…"
             message.isNotEmpty() -> message
             prefs.contains(TvSubtitleService.KEY_ERROR) -> prefs.getString(TvSubtitleService.KEY_ERROR, "")
