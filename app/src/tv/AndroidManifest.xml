@@ -1,27 +1,41 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-feature android:name="android.hardware.microphone" android:required="false"
         tools:replace="android:required" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="true" />
 
-    <application android:label="@string/tv_subtitle_app_name" tools:replace="android:label">
+    <application android:label="@string/tv_subtitle_app_name"
+        android:banner="@drawable/tv_banner" tools:replace="android:label">
         <activity android:name=".MainActivity" tools:node="remove" />
-        <activity android:name=".tv.TvSubtitleActivity" android:exported="true">
+        <activity android:name=".tv.TvSubtitleActivity" android:exported="true"
+            android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
-        <service android:name=".tv.TvSubtitleService"
+        <service android:name=".tv.TvAccessibilityService"
+            android:label="EchoSub 字幕测试"
             android:exported="true"
-            android:label="@string/tv_subtitle_app_name"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
             </intent-filter>
             <meta-data android:name="android.accessibilityservice"
-                android:resource="@xml/tv_subtitle_service" />
+                android:resource="@xml/tv_accessibility" />
+        </service>
+        <service android:name=".tv.TvSubtitleService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse|microphone">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-started live game subtitle overlay with simulated or local network captions" />
         </service>
     </application>
 </manifest>

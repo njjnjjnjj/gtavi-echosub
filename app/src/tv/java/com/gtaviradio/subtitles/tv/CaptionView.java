@@ -85,8 +85,7 @@ final class CaptionView extends View {
             return;
         }
         float padding = Math.max(2, Math.round(3 * scale));
-        float y = appearance.position.atTop() ? padding
-                : Math.max(padding, getHeight() - padding - textHeight());
+        float y = Math.max(padding, getHeight() - padding - textHeight());
         canvas.save();
         canvas.translate(padding, y);
         drawLine(canvas, primary, primaryPaint, PRIMARY_COLOR);

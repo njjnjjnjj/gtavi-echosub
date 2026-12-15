@@ -16,6 +16,54 @@
 
 ---
 
+## EchoSub · Android TV 双语字幕测试
+
+- **无障碍 Demo** 使用 `TYPE_ACCESSIBILITY_OVERLAY`。服务不订阅无障碍事件，不获取窗口内容或按键，不要求普通悬浮窗权限。只在手动启动后显示模拟字幕。
+- **普通悬浮窗** 使用前台服务和 `TYPE_APPLICATION_OVERLAY`，需要系统悬浮窗授权。可选择模拟字幕、局域网 UDP 或受支持的 Redmi 27U HDMI 2 采集。
+- 右侧调整字号、底部边距和模拟时间偏移（±500 ms，正值延后）。右侧画面仅供预览，实际测试请看屏幕底部每秒更新的计时。Demo 每 20 秒轮播，不录音，不需要指纹包。
+
+安装 TV APK 后，在无障碍设置中启用「EchoSub 字幕测试」。若电视没有设置入口，可在已连接电视的 Linux 机器上使用随包脚本（Android 主用户 0），将地址替换为自己的电视地址。
+
+```bash
+bash echosub-tv.sh 192.168.31.234:5555 enable
+```
+
+确认首页显示「已连接」，选择「启动测试并退到后台」。先在桌面观察 10 秒，再切换 HDMI 检查计时。固件仍可能停止应用或隐藏窗口。「停止所有字幕」只停止显示。要从无障碍配置移除 EchoSub 并保留其他服务，执行以下命令。
+
+```bash
+bash echosub-tv.sh 192.168.31.234:5555 disable
+```
+
+配置好 JDK 17 与下文所需的 Android SDK / NDK / CMake 后，在 Android Studio 的 **Build Variants** 中将 `app` 选择为 **tvDebug**。新导入项目默认选择 TV flavor；已打开过的项目可能保留旧的选择，需要手动切换。
+
+在仓库根目录也可通过 Gradle Wrapper 构建模拟版并运行单元测试：
+
+```powershell
+.\gradlew.bat :app:assembleTvDemo :app:testTvDebugUnitTest --no-daemon
+```
+
+不要使用 `assemble` / `assembleDebug` 构建无资源包的模拟版，它们会同时构建手机端，触发 `checkExternalPacks`；`tvRelease` 也需要资源包。
+
+仅 `tvDebug` 允许不带基础指纹包构建，便于验证模拟模式；手机端和 TV Release 仍检查真实资源包。生成的调试包不含缺失的资源，不能用于真实声纹识别。
+
+```powershell
+adb install -r app/build/outputs/apk/tv/debug/app-tv-debug.apk
+```
+
+```powershell
+adb shell am start -n com.gtaviradio.subtitles.tv/com.gtaviradio.subtitles.tv.TvSubtitleActivity
+```
+
+连接电视或配置与当前 ABI（`arm64-v8a` / `armeabi-v7a`）兼容的设备后，可运行设备端参数与 D-Pad 导航测试：
+
+```powershell
+gradle connectedTvDebugAndroidTest --no-daemon
+```
+
+Step 1 当前验证状态：TV Debug APK 与设备端测试包已构建成功，9 项模拟时间轴单元测试通过，APK 签名验证通过。设备端测试尚未运行，系统授权页面、遥控器实际交互和 HDMI 叠层效果仍需电视实测。
+
+---
+
 ## 💡 项目缘起与特别致谢 (Credits & Acknowledgements)
 
 > **本项目的所有核心字幕数据库、声学指纹库与识别算法灵感均源自原作者 [liusihang](https://github.com/liusihang) 的开源项目 [Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus)（GameSub 插件）与 [Veyra](https://github.com/liusihang/Veyra-LocalizationPlus)！**

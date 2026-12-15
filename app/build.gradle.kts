@@ -14,6 +14,7 @@ android {
         targetSdk = 34
         versionCode = 4
         versionName = "1.2.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         externalNativeBuild {
             cmake {
@@ -31,6 +32,7 @@ android {
         create("phone") { dimension = "device" }
         create("tv") {
             dimension = "device"
+            isDefault = true
             applicationIdSuffix = ".tv"
         }
     }
@@ -98,6 +100,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.datastore:datastore-preferences:1.0.0")
+    testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:core:1.5.0")
+    androidTestImplementation("androidx.test:runner:1.5.2")
+    androidTestImplementation("androidx.test.ext:junit:1.1.5")
 }
 
 val checkExternalPacks by tasks.registering {
@@ -123,6 +129,9 @@ val checkExternalPacks by tasks.registering {
                     missing.take(6).forEach { appendLine("   - $it") }
                     if (missing.size > 6) appendLine("   ... 共缺少 ${missing.size} 个文件")
                     appendLine()
+                    appendLine(" TV 模拟测试无需这些资源：选择 tvDebug，或运行 :app:assembleTvDemo。")
+                    appendLine(" assemble / assembleDebug 会同时构建手机端，请勿用于无资源包模拟测试。")
+                    appendLine()
                     appendLine(" 请先通过以下任一方式准备资源包到 resources/ 目录后再编译：")
                     appendLine(" 1) 从 GameSub 完整包转换生成：")
                     appendLine("    python tools/import_gamesub_pack.py <GameSub目录> resources/apk_assets/packs")
@@ -135,6 +144,14 @@ val checkExternalPacks by tasks.registering {
     }
 }
 
-tasks.named("preBuild") {
-    dependsOn(checkExternalPacks)
+tasks.register("assembleTvDemo") {
+    group = "build"
+    description = "Build the TV debug APK for simulated subtitles without requiring fingerprint packs."
+    dependsOn("assembleTvDebug")
+}
+
+tasks.configureEach {
+    if (name == "prePhoneDebugBuild" || name == "prePhoneReleaseBuild" || name == "preTvReleaseBuild") {
+        dependsOn(checkExternalPacks)
+    }
 }
