@@ -8,7 +8,7 @@ import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.SpannableString;
 import android.text.Spanned;
-import android.text.style.CharacterStyle;
+import android.text.style.MetricAffectingSpan;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.View;
@@ -17,8 +17,11 @@ final class CaptionView extends View {
     private static final int PRIMARY_COLOR = 0xffffffff;
     private static final int SOURCE_COLOR = 0xffe5e5e5;
     private static final int OUTLINE_COLOR = 0xff080808;
-    private final TextPaint primaryPaint = createPaint();
-    private final TextPaint sourcePaint = createPaint();
+    private static final String FONT = "fonts/NotoSansSC.ttf";
+    private static Typeface medium;
+    private static Typeface bold;
+    private final TextPaint primaryPaint;
+    private final TextPaint sourcePaint;
     private StaticLayout primary;
     private StaticLayout source;
     private TvCaption cue;
@@ -27,6 +30,11 @@ final class CaptionView extends View {
 
     CaptionView(Context context) {
         super(context);
+        // Only built on the UI thread. Reuse both weights across successive cue windows.
+        if (medium == null) medium = font(context, 500);
+        if (bold == null) bold = font(context, 700);
+        primaryPaint = createPaint(medium);
+        sourcePaint = createPaint(medium);
     }
 
     void setCaption(TvCaption cue, CaptionAppearance appearance, float scale) {
@@ -52,17 +60,22 @@ final class CaptionView extends View {
         float minimum = Math.min(size, 23 * scale);
         String line = cue.title + cue.text;
         primaryPaint.setTextSize(size);
-        float widthNeeded = primaryPaint.measureText(line);
-        if (widthNeeded > textWidth) size = Math.max(minimum, size * textWidth / widthNeeded);
         SpannableString styled = new SpannableString(line);
         if (!cue.title.isEmpty()) {
             final int color = cue.titleColor;
-            styled.setSpan(new CharacterStyle() {
+            styled.setSpan(new MetricAffectingSpan() {
+                @Override public void updateMeasureState(TextPaint paint) {
+                    paint.setTypeface(bold);
+                }
+
                 @Override public void updateDrawState(TextPaint paint) {
+                    updateMeasureState(paint);
                     if (paint.getStyle() == Paint.Style.FILL) paint.setColor(color);
                 }
             }, 0, cue.title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
+        float widthNeeded = Layout.getDesiredWidth(styled, primaryPaint);
+        if (widthNeeded > textWidth) size = Math.max(minimum, size * textWidth / widthNeeded);
         int lines = appearance.mode == CaptionMode.STACKED ? 2 : 1;
         while (true) {
             primary = textLayout(styled, primaryPaint, textWidth, size, lines);
@@ -126,9 +139,16 @@ final class CaptionView extends View {
         layout.draw(canvas);
     }
 
-    private static TextPaint createPaint() {
+    private static Typeface font(Context context, int weight) {
+        return new Typeface.Builder(context.getAssets(), FONT)
+                .setFontVariationSettings("'wght' " + weight)
+                .setWeight(weight)
+                .build();
+    }
+
+    private static TextPaint createPaint(Typeface typeface) {
         TextPaint paint = new TextPaint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
-        paint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        paint.setTypeface(typeface);
         return paint;
     }
 }
