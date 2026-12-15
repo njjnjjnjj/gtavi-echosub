@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "GTAVIRadioSubtitles"
+rootProject.name = "GTAVIEchoSub"
 include(":app")
