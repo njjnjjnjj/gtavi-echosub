@@ -94,13 +94,15 @@ class TvSubtitleService : Service() {
                             renderer.setIndicatorState(CaptionRenderer.IndicatorState.LISTENING)
                         }
                     }
-                ) { main, police ->
-                    val locked = main.text.isNotBlank() || police.text.isNotBlank()
+                ) { main, radioStream, police, immediateClear ->
+                    val radioActive = radioStream.text.isNotBlank() || radioStream.pack == "radio" || radioStream.pack == "music"
+                    val locked = main.text.isNotBlank() || radioActive || police.text.isNotBlank()
                     renderer.setIndicatorState(
                         if (locked) CaptionRenderer.IndicatorState.LOCKED
                         else CaptionRenderer.IndicatorState.LISTENING
                     )
                     renderer.show(main)
+                    renderer.showRadioStream(radioStream, clearDelayMs = if (immediateClear) 0L else 8500L)
                     renderer.showPolice(police)
                 }
             } catch (cancelled: CancellationException) {

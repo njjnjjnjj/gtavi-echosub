@@ -22,7 +22,7 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
         homeVisible: StateFlow<Boolean>,
         status: (String) -> Unit,
         onAlert: (Boolean) -> Unit,
-        render: (TvCaption, TvCaption) -> Unit
+        render: (TvCaption, TvCaption, TvCaption, Boolean) -> Unit
     ) {
         input.observeSelection(context).combine(homeVisible) { selected, visible ->
             when {
@@ -45,7 +45,7 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
         }
     }
 
-    private suspend fun recognize(status: (String) -> Unit, render: (TvCaption, TvCaption) -> Unit) {
+    private suspend fun recognize(status: (String) -> Unit, render: (TvCaption, TvCaption, TvCaption, Boolean) -> Unit) {
         val controller = RecognitionController(
             context,
             HdmiAudioCapture(context, input),
@@ -87,40 +87,77 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
                     lastState = summary
                 }
                 val appearance = CaptionAppearance.read(context)
-                val main = if (locked) {
+                val sideStreamEnabled = appearance.radioLayout == CaptionAppearance.RadioLayout.SIDE_STREAM
+                var main = TvCaption("")
+                var radioStream = TvCaption("")
+                if (locked) {
                     val station = state.stationName.takeUnless { it == state.trackTitle }.orEmpty()
-                    val primary = TvCaption.of(state.zhText, state.srcText).tagged(state.packId, station)
+                    val primary = TvCaption.of(state.zhText, state.srcText)
+                        .tagged(state.packId, station)
+                        .withMeta(state.stationZh, state.stationEn, state.trackCategory, state.trackTitle)
                     val hasBg = state.packId != "police" && state.bgPackId.isNotEmpty() &&
                         (state.bgZhText.isNotBlank() || state.bgSrcText.isNotBlank())
-                    if (!hasBg) {
-                        primary
-                    } else {
+                    val bg = if (hasBg) {
                         val bgStation = state.bgStationName.takeUnless { it == state.bgTrackTitle }.orEmpty()
-                        val bg = TvCaption.of(state.bgZhText, state.bgSrcText).tagged(state.bgPackId, bgStation)
-                        val radioFirst = appearance.multiGroupPriority == CaptionAppearance.MultiGroupPriority.RADIO_FIRST
-                        val first = if (radioFirst) bg else primary
-                        val second = if (radioFirst) primary else bg
-                        if (appearance.multiGroupMode == CaptionAppearance.MultiGroupMode.STACKED &&
-                            first.text.isNotBlank() && second.text.isNotBlank()) {
-                            first.copy(secondary = second)
-                        } else if (first.text.isNotBlank()) {
-                            first
+                        TvCaption.of(state.bgZhText, state.bgSrcText)
+                            .tagged(state.bgPackId, bgStation)
+                            .withMeta(state.bgStationZh, state.bgStationEn, state.bgTrackCategory, state.bgTrackTitle)
+                    } else {
+                        TvCaption("")
+                    }
+
+                    if (sideStreamEnabled) {
+                        val primaryIsStream = state.packId == "radio" || state.packId == "music"
+                        val bgIsStream = state.packId != "police" && (state.bgPackId == "radio" || state.bgPackId == "music")
+                        val primaryHeaderOnly = if (primaryIsStream) {
+                            TvCaption("", pack = state.packId)
+                                .withMeta(state.stationZh, state.stationEn, state.trackCategory, state.trackTitle)
+                        } else TvCaption("")
+                        val bgHeaderOnly = if (bgIsStream) {
+                            TvCaption("", pack = state.bgPackId)
+                                .withMeta(state.bgStationZh, state.bgStationEn, state.bgTrackCategory, state.bgTrackTitle)
+                        } else TvCaption("")
+                        radioStream = when {
+                            primaryIsStream && primary.text.isNotBlank() -> primary
+                            hasBg && bgIsStream && bg.text.isNotBlank() -> bg
+                            primaryIsStream -> primaryHeaderOnly
+                            bgIsStream -> bgHeaderOnly
+                            else -> TvCaption("")
+                        }
+                        main = when {
+                            !primaryIsStream && state.packId != "police" && primary.text.isNotBlank() -> primary
+                            hasBg && !bgIsStream && state.bgPackId != "police" && bg.text.isNotBlank() -> bg
+                            else -> TvCaption("")
+                        }
+                    } else {
+                        main = if (!hasBg) {
+                            primary
                         } else {
-                            second
+                            val radioFirst = appearance.multiGroupPriority == CaptionAppearance.MultiGroupPriority.RADIO_FIRST
+                            val first = if (radioFirst) bg else primary
+                            val second = if (radioFirst) primary else bg
+                            if (appearance.multiGroupMode == CaptionAppearance.MultiGroupMode.STACKED &&
+                                first.text.isNotBlank() && second.text.isNotBlank()) {
+                                first.copy(secondary = second)
+                            } else if (first.text.isNotBlank()) {
+                                first
+                            } else {
+                                second
+                            }
                         }
                     }
-                } else TvCaption("")
+                }
                 val police = if (state.isRunning && (state.policeZhText.isNotBlank() || state.policeSrcText.isNotBlank())) {
                     TvCaption.of(state.policeZhText, state.policeSrcText).tagged("police", "")
                 } else TvCaption("")
-                main to police
-            }.distinctUntilChanged().collect { (main, police) ->
-                render(main, police)
+                Triple(main, radioStream, police)
+            }.distinctUntilChanged().collect { (main, radioStream, police) ->
+                render(main, radioStream, police, false)
                 if (main.text.isNotBlank()) Log.d(TAG, "Caption displayed, title=${main.title} bilingual=${main.source.isNotBlank()}")
             }
         } finally {
             try {
-                render(TvCaption(""), TvCaption(""))
+                render(TvCaption(""), TvCaption(""), TvCaption(""), true)
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
                     controller.release()

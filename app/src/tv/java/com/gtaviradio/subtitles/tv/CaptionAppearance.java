@@ -31,6 +31,13 @@ final class CaptionAppearance {
         LayoutPosition(String label) { this.label = label; }
     }
 
+    enum RadioLayout {
+        SIDE_STREAM("右侧歌词流"), FOLLOW_MAIN("跟随主字幕");
+
+        final String label;
+        RadioLayout(String label) { this.label = label; }
+    }
+
     enum MultiGroupMode {
         SINGLE("仅显示一组"), STACKED("同时显示多组");
 
@@ -116,6 +123,7 @@ final class CaptionAppearance {
 
     final Alignment alignment;
     final LayoutPosition layout;
+    final RadioLayout radioLayout;
     final MultiGroupMode multiGroupMode;
     final MultiGroupPriority multiGroupPriority;
     final CaptionMode mode;
@@ -137,11 +145,13 @@ final class CaptionAppearance {
             int offsetMs,
             Alignment alignment,
             LayoutPosition layout,
+            RadioLayout radioLayout,
             MultiGroupMode multiGroupMode,
             MultiGroupPriority multiGroupPriority) {
         for (Option option : Option.values()) indices[option.ordinal()] = option.index(prefs);
         this.alignment = alignment;
         this.layout = layout;
+        this.radioLayout = radioLayout;
         this.multiGroupMode = multiGroupMode;
         this.multiGroupPriority = multiGroupPriority;
         this.mode = mode;
@@ -156,6 +166,7 @@ final class CaptionAppearance {
         int index = Math.max(0, Math.min(Size.values().length - 1, prefs.getInt("size", Size.MEDIUM.ordinal())));
         int mode = Math.floorMod(prefs.getInt("caption_mode", DEFAULT_CAPTION_MODE), CaptionMode.values().length);
         int layout = Math.floorMod(prefs.getInt("layout_position", 0), LayoutPosition.values().length);
+        int radioLayout = Math.floorMod(prefs.getInt("radio_layout", 0), RadioLayout.values().length);
         int multiMode = Math.floorMod(prefs.getInt("multi_group_mode", 0), MultiGroupMode.values().length);
         int multiPriority = Math.floorMod(prefs.getInt("multi_group_priority", 0), MultiGroupPriority.values().length);
         return new CaptionAppearance(
@@ -167,6 +178,7 @@ final class CaptionAppearance {
                 Math.max(-500, Math.min(500, prefs.getInt("offset_ms", 0))),
                 Alignment.values()[Math.floorMod(prefs.getInt("alignment", 1), Alignment.values().length)],
                 LayoutPosition.values()[layout],
+                RadioLayout.values()[radioLayout],
                 MultiGroupMode.values()[multiMode],
                 MultiGroupPriority.values()[multiPriority]);
     }
@@ -199,6 +211,11 @@ final class CaptionAppearance {
         preferences(context).edit().putInt("layout_position", next).apply();
     }
 
+    static void changeRadioLayout(Context context, int direction) {
+        int next = Math.floorMod(read(context).radioLayout.ordinal() + direction, RadioLayout.values().length);
+        preferences(context).edit().putInt("radio_layout", next).apply();
+    }
+
     static void changeMultiGroupMode(Context context, int direction) {
         int next = Math.floorMod(read(context).multiGroupMode.ordinal() + direction, MultiGroupMode.values().length);
         preferences(context).edit().putInt("multi_group_mode", next).apply();
@@ -212,7 +229,7 @@ final class CaptionAppearance {
     static void restoreDefaults(Context context) {
         SharedPreferences.Editor editor = preferences(context).edit();
         for (Option option : Option.values()) editor.remove(option.key);
-        editor.remove("alignment").remove("layout_position")
+        editor.remove("alignment").remove("layout_position").remove("radio_layout")
                 .remove("multi_group_mode").remove("multi_group_priority")
                 .remove("caption_mode").remove("size")
                 .remove("bottom_margin_dp").remove("top_margin_dp").remove("offset_ms").apply();
