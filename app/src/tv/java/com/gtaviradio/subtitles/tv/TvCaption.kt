@@ -17,7 +17,11 @@ internal data class TvCaption(
     @JvmField val title: String = "",
     @JvmField val titleColor: Int = -1,
     @JvmField val secondary: TvCaption? = null,
-    @JvmField val pack: String = ""
+    @JvmField val pack: String = "",
+    @JvmField val stationZh: String = "",
+    @JvmField val stationEn: String = "",
+    @JvmField val category: String = "",
+    @JvmField val trackTitle: String = ""
 ) {
     fun tagged(pack: String, station: String = ""): TvCaption {
         if (text.isBlank()) return this
@@ -34,6 +38,9 @@ internal data class TvCaption(
         }
         return copy(title = name.ifBlank { kind.fallback } + "：", titleColor = kind.color, pack = pack)
     }
+
+    fun withMeta(stationZh: String, stationEn: String, category: String, trackTitle: String): TvCaption =
+        copy(stationZh = stationZh, stationEn = stationEn, category = category, trackTitle = trackTitle)
 
     fun forMode(mode: CaptionMode): TvCaption {
         val main = text.replace('\n', ' ').replace('\r', ' ').trim()

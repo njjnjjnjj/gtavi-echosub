@@ -30,6 +30,9 @@ data class SubtitleUiState(
     val engineState: EngineState = EngineState.LOADING,
     val statusMessage: String = "正在初始化...",
     val stationName: String = "",
+    val stationZh: String = "",
+    val stationEn: String = "",
+    val trackCategory: String = "",
     val trackTitle: String = "",
     val libIndex: Int = 0,
     val trackN: Int = 0,
@@ -49,6 +52,9 @@ data class SubtitleUiState(
     val hardwareSummaryBadge: String = "",
     val bgPackId: String = "",
     val bgStationName: String = "",
+    val bgStationZh: String = "",
+    val bgStationEn: String = "",
+    val bgTrackCategory: String = "",
     val bgTrackTitle: String = "",
     val bgTrackN: Int = 0,
     val bgZhText: String = "",
@@ -689,6 +695,9 @@ class RecognitionController(
             val domainTag = if (domain == 1) "前景" else ""
             var bgPack = ""
             var bgStation = ""
+            var bgStationZh = ""
+            var bgStationEn = ""
+            var bgCategory = ""
             var bgTitle = ""
             var bgZh = ""
             var bgSrc = ""
@@ -704,6 +713,9 @@ class RecognitionController(
                     if (bgCue != null && (bgCue.zhText.isNotBlank() || bgCue.srcText.isNotBlank())) {
                         bgPack = bgPackInfo.id
                         bgTitle = bgTrk?.title ?: ""
+                        bgStationZh = bgTrk?.stationZh ?: ""
+                        bgStationEn = bgTrk?.stationEn ?: ""
+                        bgCategory = bgTrk?.category ?: ""
                         bgStation = when {
                             bgTrk == null -> ""
                             bgTrk.stationZh.isNotEmpty() && bgTrk.stationEn.isNotEmpty() -> "${bgTrk.stationZh} · ${bgTrk.stationEn}"
@@ -720,6 +732,9 @@ class RecognitionController(
                 engineState = st,
                 statusMessage = station.ifEmpty { "已锁定" },
                 stationName = station,
+                stationZh = track?.stationZh ?: "",
+                stationEn = track?.stationEn ?: "",
+                trackCategory = track?.category ?: "",
                 trackTitle = track?.title ?: "",
                 libIndex = libIdx,
                 trackN = trackN,
@@ -739,6 +754,9 @@ class RecognitionController(
                 hardwareSummaryBadge = hwBadge,
                 bgPackId = bgPack,
                 bgStationName = bgStation,
+                bgStationZh = bgStationZh,
+                bgStationEn = bgStationEn,
+                bgTrackCategory = bgCategory,
                 bgTrackTitle = bgTitle,
                 bgTrackN = if (bgPack.isNotEmpty()) bgTrkN else 0,
                 bgZhText = bgZh,
