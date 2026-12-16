@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="20dp"
+    android:viewportWidth="216" android:viewportHeight="40">
+    <group android:translateY="2">
+        <path android:fillColor="#FFFAF1" android:fillType="evenOdd"
+            android:pathData="@string/echosub_echo_path" />
+        <path android:fillColor="#FF88B4" android:fillType="evenOdd"
+            android:pathData="@string/echosub_sub_path" />
+    </group>
+</vector>

@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.View
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -29,6 +30,7 @@ import com.gtaviradio.subtitles.tv.TvAccessibilityService.Status
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import com.gtaviradio.subtitles.R
 
 class TvSubtitleActivity : ComponentActivity() {
     private lateinit var connection: TextView
@@ -73,7 +75,14 @@ class TvSubtitleActivity : ComponentActivity() {
             setPadding(px(24), px(13), px(24), px(14))
         }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(text("设置    /    ECHOSUB", 18, true), LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(text("设置", 18, true))
+        header.addView(text("  /  ", 17).apply { alpha = .55f })
+        header.addView(ImageView(this).apply {
+            setImageResource(R.drawable.echosub_wordmark)
+            contentDescription = "EchoSub"
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }, LinearLayout.LayoutParams(px(108), px(20)))
+        header.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         connection = text("", 13)
         header.addView(connection)
         root.addView(header)

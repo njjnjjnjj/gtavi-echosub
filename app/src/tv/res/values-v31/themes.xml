@@ -1,0 +1,7 @@
+<resources>
+    <style name="Theme.EchoSub.TV" parent="Theme.GTAVIRadioSubtitles">
+        <item name="android:windowBackground">@drawable/tv_launch</item>
+        <item name="android:windowSplashScreenBackground">#261332</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/echosub_splash_icon</item>
+    </style>
+</resources>

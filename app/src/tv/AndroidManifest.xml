@@ -15,6 +15,7 @@
         android:banner="@drawable/tv_banner" tools:replace="android:label">
         <activity android:name=".MainActivity" tools:node="remove" />
         <activity android:name=".tv.TvSubtitleActivity" android:exported="true"
+            android:theme="@style/Theme.EchoSub.TV"
             android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
