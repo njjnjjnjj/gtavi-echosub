@@ -21,6 +21,7 @@ internal class SettingsRow(
 ) : Button(context) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
     private var direction = 1
+    var onStep: (() -> Unit)? = null
     var value = ""
         set(newValue) {
             field = newValue
@@ -38,8 +39,10 @@ internal class SettingsRow(
         background = null
         stateListAnimator = null
         isFocusable = true
+        isSoundEffectsEnabled = false
         setSingleLine(true)
         if (adjust != null) setOnClickListener {
+            onStep?.invoke()
             adjust.invoke(direction)
             direction = 1
         }
@@ -56,6 +59,7 @@ internal class SettingsRow(
 
     override fun onKeyDown(code: Int, event: KeyEvent): Boolean {
         if (adjust != null && (code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT)) {
+            onStep?.invoke()
             adjust.invoke(if (code == KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)
             return true
         }

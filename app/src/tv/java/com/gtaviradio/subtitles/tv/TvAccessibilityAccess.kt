@@ -21,12 +21,15 @@ internal object TvAccessibilityAccess {
     fun canWrite(context: Context) =
         context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
 
+    fun hasAudio(context: Context) =
+        context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
     class ConnectionFailure(cause: Throwable? = null) : Exception(cause)
 
     // Called only after explicit confirmation. No reusable ADB key or general shell interface.
     // Returns true if WRITE_SECURE_SETTINGS was granted; false if it fell back to direct ADB enablement.
     suspend fun grant(context: Context, onConnecting: () -> Unit): Boolean = withContext(Dispatchers.IO) {
-        if (canWrite(context)) return@withContext true
+        if (canWrite(context) && hasAudio(context)) return@withContext true
         val privateKey = File.createTempFile("echosub-", ".key", context.cacheDir)
         val publicKey = File(privateKey.path + ".pub")
         val key = try {
@@ -48,6 +51,18 @@ internal object TvAccessibilityAccess {
             val userId = adb.shell("am get-current-user").output.trim().toInt()
             check(userId >= 0)
             currentCoroutineContext().ensureActive()
+            // Grant RECORD_AUDIO + AppOps allow via ADB so HDMI capture works without system permission dialogs.
+            val audioResult = adb.shell("pm grant --user $userId ${context.packageName} ${Manifest.permission.RECORD_AUDIO}")
+            check(audioResult.exitCode == 0 && hasAudio(context)) {
+                "设备未授予录音权限，无法进行 HDMI 声音采集。"
+            }
+            val appOps = adb.shell("appops set --user $userId ${context.packageName} RECORD_AUDIO allow")
+            if (appOps.exitCode != 0) {
+                adb.shell("appops set ${context.packageName} RECORD_AUDIO allow")
+            }
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                adb.shell("pm grant --user $userId ${context.packageName} android.permission.POST_NOTIFICATIONS")
+            }
             val result = adb.shell("pm grant --user $userId ${context.packageName} $PERMISSION")
             if (result.exitCode == 0 && canWrite(context)) {
                 return@withContext true

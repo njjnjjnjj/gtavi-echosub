@@ -10,8 +10,10 @@ import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.EOFException
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.util.zip.ZipException
 import java.util.zip.ZipInputStream
 
@@ -49,15 +51,30 @@ class PolicePackImporter(private val context: Context) {
     suspend fun importFromZip(
         uri: Uri,
         onProgress: (ImportProgress) -> Unit
+    ): Result<Unit> = importFromStream(queryZipSize(uri), onProgress) {
+        context.contentResolver.openInputStream(uri)
+            ?: throw IllegalStateException("无法打开所选 ZIP 文件")
+    }
+
+    suspend fun importFromFile(
+        file: File,
+        onProgress: (ImportProgress) -> Unit
+    ): Result<Unit> = importFromStream(file.length(), onProgress) {
+        FileInputStream(file)
+    }
+
+    suspend fun importFromStream(
+        zipSize: Long,
+        onProgress: (ImportProgress) -> Unit,
+        openStream: () -> InputStream
     ): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val stat = StatFs(context.filesDir.absolutePath)
             if (stat.availableBytes < MIN_FREE_BYTES) {
                 val availGb = stat.availableBytes / (1024.0 * 1024.0 * 1024.0)
-                throw IllegalStateException("手机剩余空间不足（当前可用 %.2f GB，需要至少 2.3 GB）".format(availGb))
+                throw IllegalStateException("设备剩余空间不足（当前可用 %.2f GB，需要至少 2.3 GB）".format(availGb))
             }
 
-            val zipSize = queryZipSize(uri)
             if (zipSize in 1 until MIN_EXPECTED_ZIP_BYTES) {
                 val sizeGb = zipSize / (1024.0 * 1024.0 * 1024.0)
                 throw IllegalStateException(
@@ -74,8 +91,7 @@ class PolicePackImporter(private val context: Context) {
             var entriesExtracted = 0
             val buf = ByteArray(1024 * 1024)
 
-            val rawStream = context.contentResolver.openInputStream(uri)
-                ?: throw IllegalStateException("无法打开所选 ZIP 文件")
+            val rawStream = openStream()
 
             try {
                 rawStream.use { raw ->

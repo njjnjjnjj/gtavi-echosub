@@ -91,6 +91,7 @@ android {
 
 dependencies {
     add("tvImplementation", "androidx.core:core-splashscreen:1.0.1")
+    add("tvImplementation", "com.google.zxing:core:3.5.3")
     add("tvImplementation", "dev.mobile:dadb:1.2.9") {
         exclude(group = "org.graalvm.buildtools", module = "junit-platform-native")
     }
@@ -110,8 +111,49 @@ dependencies {
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
 }
 
-val checkExternalPacks by tasks.registering {
+val syncBasePacks by tasks.registering {
     doLast {
+        val packsRoot = rootProject.file("resources/apk_assets/packs")
+        val requiredPacks = listOf("radio", "music", "npc")
+        val requiredFiles = listOf("fp_index.bin", "subtitles.sqlite", "manifest.json")
+        val ready = requiredPacks.all { pack ->
+            requiredFiles.all { f ->
+                val target = file("$packsRoot/$pack/$f")
+                target.exists() && target.length() > 0L
+            }
+        }
+        if (ready) return@doLast
+        if (project.findProperty("skipSyncPacks")?.toString()?.toBoolean() == true) {
+            logger.warn("skipSyncPacks=true: skipping automatic base pack sync.")
+            return@doLast
+        }
+        val script = rootProject.file("tools/sync_upstream_packs.py")
+        val pythonCmd = listOf("python", "python3", "py").firstOrNull { cmd ->
+            runCatching {
+                ProcessBuilder(cmd, "--version").start().waitFor() == 0
+            }.getOrDefault(false)
+        } ?: throw GradleException("Python 3 is required to run tools/sync_upstream_packs.py")
+        logger.lifecycle("Base packs missing; running ${script.name} to download and convert upstream packs...")
+        val proc = ProcessBuilder(pythonCmd, script.absolutePath)
+            .directory(rootProject.projectDir)
+            .inheritIO()
+            .start()
+        val exit = proc.waitFor()
+        if (exit != 0) {
+            throw GradleException(
+                "sync_upstream_packs.py failed (exit=$exit). " +
+                    "You can run it manually with --source-dir <GameSub目录> or pass -PskipSyncPacks=true for offline debug builds."
+            )
+        }
+    }
+}
+
+val checkExternalPacks by tasks.registering {
+    dependsOn(syncBasePacks)
+    doLast {
+        if (project.findProperty("skipSyncPacks")?.toString()?.toBoolean() == true) {
+            return@doLast
+        }
         val packsRoot = rootProject.file("resources/apk_assets/packs")
         val requiredPacks = listOf("radio", "music", "npc")
         val requiredFiles = listOf("fp_index.bin", "subtitles.sqlite", "manifest.json")
@@ -133,13 +175,8 @@ val checkExternalPacks by tasks.registering {
                     missing.take(6).forEach { appendLine("   - $it") }
                     if (missing.size > 6) appendLine("   ... 共缺少 ${missing.size} 个文件")
                     appendLine()
-                    appendLine(" 仅使用局域网字幕可运行 :app:assembleTvDebug，无需指纹包。")
-                    appendLine()
-                    appendLine(" 请先通过以下任一方式准备资源包到 resources/ 目录后再编译：")
-                    appendLine(" 1) 从 GameSub 完整包转换生成：")
-                    appendLine("    python tools/import_gamesub_pack.py <GameSub目录> resources/apk_assets/packs")
-                    appendLine(" 2) 或从项目 Releases 下载预打包的 base_packs.zip 并解压至：")
-                    appendLine("    resources/apk_assets/packs/{radio,music,npc}/")
+                    appendLine(" 请运行 python tools/sync_upstream_packs.py 自动下载并转换上游基础包，")
+                    appendLine(" 或通过 --source-dir <GameSub目录> 指定本地上游目录。")
                     appendLine("======================================================================")
                 }
             )
@@ -148,7 +185,7 @@ val checkExternalPacks by tasks.registering {
 }
 
 tasks.configureEach {
-    if (name == "prePhoneDebugBuild" || name == "prePhoneReleaseBuild" || name == "preTvReleaseBuild") {
+    if (name == "prePhoneDebugBuild" || name == "prePhoneReleaseBuild" || name == "preTvReleaseBuild" || name == "preTvDebugBuild") {
         dependsOn(checkExternalPacks)
     }
 }

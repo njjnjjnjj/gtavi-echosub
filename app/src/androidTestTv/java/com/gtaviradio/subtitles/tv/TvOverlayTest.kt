@@ -97,40 +97,35 @@ class TvOverlayTest {
     }
 
     @Test fun dpadAdjustsPositionAndSwitchesToServices() {
+        TvMode.preferences(context).edit().putBoolean("tv_onboarding_done", true).apply()
         ActivityScenario.launch(TvSubtitleActivity::class.java).use { scenario ->
-            var firstFocus = 0
-            scenario.onActivity { activity ->
-                assertTrue(activity.currentFocus is Button)
-                assertEquals("距底部高度", (activity.currentFocus as Button).text.toString())
-                firstFocus = activity.currentFocus!!.id
-            }
-            val remote = InstrumentationRegistry.getInstrumentation()
-            remote.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
-            remote.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
-            remote.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
-            scenario.onActivity { activity ->
-                assertTrue(activity.currentFocus is Button)
-                assertNotEquals(firstFocus, activity.currentFocus!!.id)
-                assertEquals(8, CaptionAppearance.read(context).bottomMarginDp)
-                assertEquals(CaptionAppearance.Alignment.LEFT, CaptionAppearance.read(context).alignment)
-            }
-            remote.sendKeyDownUpSync(KeyEvent.KEYCODE_BUTTON_R1)
-            scenario.onActivity { activity ->
-                val label = (activity.currentFocus as Button).text
-                assertEquals("HDMI 信号源", label.toString())
-            }
-            fun press(code: Int) = remote.sendKeyDownUpSync(code)
+            fun press(code: Int) = InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(code)
             fun focused(label: String) = scenario.onActivity { activity ->
+                assertTrue(activity.currentFocus is Button)
                 assertEquals(label, (activity.currentFocus as Button).text.toString())
             }
+            focused("启动 EchoSub")
             repeat(3) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
             focused("授权管理")
             press(KeyEvent.KEYCODE_DPAD_CENTER)
             press(KeyEvent.KEYCODE_BACK)
             focused("授权管理")
             press(KeyEvent.KEYCODE_BUTTON_R1)
+            focused("距底部高度")
+            var firstFocus = 0
+            scenario.onActivity { firstFocus = it.currentFocus!!.id }
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            press(KeyEvent.KEYCODE_DPAD_LEFT)
+            scenario.onActivity { activity ->
+                assertTrue(activity.currentFocus is Button)
+                assertNotEquals(firstFocus, activity.currentFocus!!.id)
+                assertEquals(8, CaptionAppearance.read(context).bottomMarginDp)
+                assertEquals(CaptionAppearance.Alignment.LEFT, CaptionAppearance.read(context).alignment)
+            }
+            press(KeyEvent.KEYCODE_BUTTON_R1)
             focused("系统信息")
-            repeat(2) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
+            repeat(4) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
             focused("恢复字幕默认设置")
             press(KeyEvent.KEYCODE_DPAD_CENTER)
             focused("取消")
