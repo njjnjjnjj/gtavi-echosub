@@ -56,6 +56,7 @@ class TvSubtitleActivity : ComponentActivity() {
     private val styleRows = mutableMapOf<Option, SettingsRow>()
     private lateinit var alignment: SettingsRow
     private lateinit var layoutRow: SettingsRow
+    private lateinit var radioLayoutRow: SettingsRow
     private lateinit var margin: SettingsRow
     private lateinit var multiModeRow: SettingsRow
     private lateinit var multiPriorityRow: SettingsRow
@@ -367,7 +368,7 @@ class TvSubtitleActivity : ComponentActivity() {
             }
         }
         section(display, "画面实测")
-        testOverlayRow = row(display, "屏幕实测字幕", "在当前屏幕真实展示 3 秒测试字幕、左侧警方电台与 ES 角标，便于核对位置与比例。")
+        testOverlayRow = row(display, "屏幕实测字幕", "在当前屏幕真实展示 4 秒主字幕、右侧电台歌词流、左侧警方无线电与 ES 角标，便于核对比例与动效。")
         testOverlayRow.setOnClickListener {
             sounds.playConfirm()
             val renderer = TvAccessibilityService.createRenderer()
@@ -375,14 +376,17 @@ class TvSubtitleActivity : ComponentActivity() {
                 message = "请先在「授权管理」中开启 EchoSub 无障碍服务。"
                 updateStatus()
             } else {
-                renderer.showTestOverlay(CaptionAppearance.read(this), 3000L)
-                message = "已在屏幕展示 3 秒测试字幕与警方电台区域。"
+                renderer.showTestOverlay(CaptionAppearance.read(this), 4000L)
+                message = "已在屏幕展示 4 秒实测字幕、右侧歌词流与警方无线电。"
                 updateStatus()
             }
         }
         section(display, "字幕位置")
-        layoutRow = row(display, "字幕布局", "选择字幕显示在屏幕底部，或上方罗盘下方区域。") {
+        layoutRow = row(display, "字幕布局", "选择主字幕显示在屏幕底部，或上方罗盘下方区域。") {
             CaptionAppearance.changeLayout(this, it)
+        }
+        radioLayoutRow = row(display, "电台与音乐位置", "选择将电台与音乐独立显示在右侧歌词流区域，或跟随主字幕显示。") {
+            CaptionAppearance.changeRadioLayout(this, it)
         }
         margin = row(display, "距底部高度", "左右键微调字幕边距，每次移动 8 dp。浅色边框标出字幕在画面中的位置。") {
             CaptionAppearance.adjustMargin(this, it * 8)
@@ -1263,11 +1267,13 @@ class TvSubtitleActivity : ComponentActivity() {
         language.value = "${settings.mode.label}    ${settings.mode.ordinal + 1} / ${CaptionMode.values().size}"
         size.value = "${settings.size.label}    ${settings.size.ordinal + 1} / ${CaptionAppearance.Size.values().size}"
         layoutRow.value = settings.layout.label
+        radioLayoutRow.value = settings.radioLayout.label
         alignment.value = settings.alignment.label
         margin.text = if (settings.layout == CaptionAppearance.LayoutPosition.BELOW_COMPASS) "距顶部高度" else "距底部高度"
         margin.value = "${settings.activeMarginDp()} dp"
-        multiModeRow.value = settings.multiGroupMode.label
-        multiPriorityRow.value = settings.multiGroupPriority.label
+        val followMain = settings.radioLayout == CaptionAppearance.RadioLayout.FOLLOW_MAIN
+        multiModeRow.value = if (followMain) settings.multiGroupMode.label else "独立分流中"
+        multiPriorityRow.value = if (followMain) settings.multiGroupPriority.label else "独立分流中"
         offset.value = "${if (settings.offsetMs > 0) "+" else ""}${settings.offsetMs} ms"
         val soundOn = TvUiSounds.isEnabled(prefs)
         soundRow.toggleChecked = soundOn

@@ -69,9 +69,15 @@ internal class CaptionHudView(context: Context) : View(context) {
         quadTo(l, t, l + cr, t)
         close()
     }
-    private val sampleRadio = TvCaption("沿着海岸走。", "Follow the coast.").tagged("radio", "电台")
+    private val sampleRadio = TvCaption("沿着海岸走。", "Follow the coast.")
+        .tagged("radio", "Flash FM")
+        .withMeta("", "Flash FM", "banter", "Flash FM")
     private val sampleNpc = TvCaption("小心前面那辆车！", "Watch out for that car!").tagged("npc", "")
     private val caption = CaptionView(context).apply { enableHudHighlight() }
+    private val radioStream = RadioStreamView(context)
+    private var showSideStream = true
+    private var radioX = 0f
+    private var radioY = 0f
     private var captionTop = 0f
     private var captionBottom = 0f
     private var topAligned = false
@@ -88,17 +94,27 @@ internal class CaptionHudView(context: Context) : View(context) {
         captionBottom = screenHeight - geometry.margin
         // Lay out at output resolution so font rounding and line wrapping match the overlay.
         caption.layout(0, 0, geometry.width, geometry.height)
+        showSideStream = settings.radioLayout == CaptionAppearance.RadioLayout.SIDE_STREAM
+        if (showSideStream) {
+            val radioParams = CaptionRenderer.radioWindowParameters(display)
+            radioStream.layout(0, 0, radioParams.width, radioParams.height)
+            radioStream.setCaption(sampleRadio, settings, animate = false)
+            radioX = screenWidth - radioParams.x - radioParams.width
+            radioY = radioParams.y.toFloat()
+        }
         val radioFirst = settings.multiGroupPriority == CaptionAppearance.MultiGroupPriority.RADIO_FIRST
         val first = if (radioFirst) sampleRadio else sampleNpc
         val second = if (radioFirst) sampleNpc else sampleRadio
-        val cue = if (settings.multiGroupMode == CaptionAppearance.MultiGroupMode.STACKED) {
+        val cue = if (showSideStream) {
+            sampleNpc
+        } else if (settings.multiGroupMode == CaptionAppearance.MultiGroupMode.STACKED) {
             first.copy(secondary = second)
         } else {
             sampleRadio
         }
         caption.setCaption(cue, settings, geometry.scale)
         val edgeLabel = if (topAligned) "距顶部" else "距底部"
-        contentDescription = "字幕预览，${settings.layout.label}，${settings.alignment.label}，$edgeLabel ${settings.activeMarginDp()} dp"
+        contentDescription = "字幕预览，${settings.layout.label}，${settings.radioLayout.label}，${settings.alignment.label}，$edgeLabel ${settings.activeMarginDp()} dp"
         invalidate()
     }
 
@@ -202,6 +218,12 @@ internal class CaptionHudView(context: Context) : View(context) {
 
         canvas.save()
         canvas.scale(width / screenWidth, height / screenHeight)
+        if (showSideStream) {
+            canvas.save()
+            canvas.translate(radioX, radioY)
+            radioStream.draw(canvas)
+            canvas.restore()
+        }
         val y = if (topAligned) captionTop else captionBottom - caption.height
         canvas.translate((screenWidth - caption.width) / 2, y)
         caption.draw(canvas)
