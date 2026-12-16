@@ -27,6 +27,11 @@ final class CaptionView extends View {
     private TvCaption cue;
     private CaptionAppearance appearance;
     private float scale;
+    private Paint highlight;
+
+    void enableHudHighlight() {
+        highlight = new Paint(Paint.ANTI_ALIAS_FLAG);
+    }
 
     CaptionView(Context context) {
         super(context);
@@ -117,13 +122,35 @@ final class CaptionView extends View {
         float padding = Math.max(2, Math.round(5 * scale));
         float y = Math.max(padding, getHeight() - padding - textHeight());
         canvas.save();
-        canvas.translate(padding, y);
+        float block = widestLine(primary);
+        if (source != null) block = Math.max(block, widestLine(source));
+        float slack = Math.max(0, primary.getWidth() - block);
+        float shift = appearance.alignment == CaptionAppearance.Alignment.LEFT ? -slack / 2
+                : appearance.alignment == CaptionAppearance.Alignment.RIGHT ? slack / 2 : 0;
+        canvas.translate(padding + shift, y);
+        if (highlight != null) {
+            float left = slack / 2 - padding;
+            float right = left + block + 2 * padding;
+            highlight.setStyle(Paint.Style.FILL);
+            highlight.setColor(0xffa294a9);
+            canvas.drawRoundRect(left, -padding, right, textHeight() + padding, 9, 9, highlight);
+            highlight.setStyle(Paint.Style.STROKE);
+            highlight.setStrokeWidth(3);
+            highlight.setColor(0xffe6dce9);
+            canvas.drawRoundRect(left, -padding, right, textHeight() + padding, 9, 9, highlight);
+        }
         drawLine(canvas, primary, primaryPaint, PRIMARY_COLOR);
         if (source != null) {
             canvas.translate(0, primary.getHeight() + lineGap());
             drawLine(canvas, source, sourcePaint, SOURCE_COLOR);
         }
         canvas.restore();
+    }
+
+    private static float widestLine(StaticLayout layout) {
+        float width = 0;
+        for (int i = 0; i < layout.getLineCount(); i++) width = Math.max(width, layout.getLineWidth(i));
+        return width;
     }
 
     private void drawLine(Canvas canvas, StaticLayout layout, TextPaint paint, int color) {

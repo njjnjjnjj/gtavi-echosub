@@ -18,12 +18,12 @@
 
 ## EchoSub · Android TV 本地识别
 
-**小米 MiTV-MFTP0（alita，Android 9）** 使用 HDMI 3 数字输入和无障碍字幕窗口。**Redmi MiTV-MFFU1（beekeeper，Android 14）** 使用 HDMI 2 和普通悬浮窗。其他设备保留模拟及局域网模式。
+**小米 MiTV-MFTP0（alita，Android 9）** 使用 HDMI 3 数字输入和无障碍字幕窗口。**Redmi MiTV-MFFU1（beekeeper，Android 14）** 使用 HDMI 2。两款电视均通过无障碍服务显示字幕。其他设备可接收手机推送的局域网字幕。
 
 1. 使用包含下文三套基础资源的 TV APK。将 PS5 接入对应端口，确保声音经 HDMI 输出。
-2. 小米电视按下文启用无障碍服务，Redmi 授予普通悬浮窗权限。在首页选择「启动 HDMI 直采识别」，允许录音并返回游戏。
+2. 按下文启用无障碍服务。在「字幕服务」页选择对应 HDMI 端口的直采识别，允许录音并返回游戏。
 3. 小米电视在首页退出 5 秒后开始加载。首次使用要先解压资源。应用仅接收已核对路由的 HDMI 音频，在电视本地匹配电台、歌曲及 NPC 指纹。未匹配或当前没有字幕时，屏幕不显示文字。无需 Remote Play。
-4. 返回 EchoSub 首页会暂停识别，可调整字号、边距与时间偏移（正值延后）。选择「停止所有字幕」结束服务。系统信号源标记有可能保留上次输入，结束游戏后建议主动停止。
+4. 返回 EchoSub 首页会暂停识别，可调整字号、边距与时间偏移（正值延后）。选择「停止字幕」结束服务。系统信号源标记有可能保留上次输入，结束游戏后建议主动停止。
 
 在右侧「字幕语言」按确认键，依次切换双语同一行、仅中文、仅原文、双语上下行。缺少翻译时保留可用文本。默认底部边距为 0 dp，已调整过边距的设备沿用原值。单行模式自动缩小长句，仍放不下时省略末尾，可改用上下行。
 
@@ -43,24 +43,35 @@ adb -s "$TV" shell appops set "$PKG" RECORD_AUDIO allow
 
 若要撤销录音，先停止字幕，再执行 `adb -s "$TV" shell pm revoke "$PKG" android.permission.RECORD_AUDIO`。无障碍服务仅负责显示，无需授予普通悬浮窗权限。
 
-### 字幕窗口测试
+### TV 无障碍授权
 
-- **无障碍 Demo** 使用 `TYPE_ACCESSIBILITY_OVERLAY`。服务不订阅无障碍事件，不获取窗口内容或按键，不要求普通悬浮窗权限。只在手动启动后显示模拟字幕。
-- **普通悬浮窗** 使用前台服务和 `TYPE_APPLICATION_OVERLAY`，需要系统悬浮窗授权。可选择模拟字幕或局域网 UDP。
-- 右侧调整字号、底部边距和模拟时间偏移（±500 ms，正值延后）。右侧画面仅供预览，实际测试请看屏幕底部每秒更新的计时。Demo 每 20 秒轮播，不录音，不需要指纹包。
+可直接在「无障碍服务设置」中打开「EchoSub 字幕」，不需要 ADB。若固件隐藏了设置入口，或希望在服务被系统移除后方便恢复，可选用本机一次授权。
 
-安装 TV APK 后，在无障碍设置中启用「EchoSub 字幕测试」。若电视没有设置入口，可在已连接电视的 Linux 机器上使用随包脚本（Android 主用户 0），将地址替换为自己的电视地址。
+1. 在可信网络中临时开启电视的网络 ADB 调试。在 EchoSub「字幕服务」中选择「本机 ADB 一次授权并启用」，阅读提示后确认。已连接服务时也可单独授权。
+2. EchoSub 通过 mDNS 查找本机公布的传统 ADB 端口，最多等待 4.5 秒。未发现或连接被拒绝时尝试 5555，跳过已识别的 TLS 和配对端口。ADB 客户端仅连接 `127.0.0.1`。仅开启 USB 调试无法提供网络端口。
+   若系统弹出调试确认框，只允许本次连接。TV 版使用临时密钥，尝试为当前用户的 EchoSub 授予 `WRITE_SECURE_SETTINGS`，随后断开。该权限可长期修改系统安全设置，应用仅用它将自身加入无障碍服务列表并开启无障碍总开关。
+3. 确认首页显示「已连接」后关闭 ADB 调试。若系统移除字幕服务配置且写入权限仍有效，点击「启用字幕无障碍服务」即可恢复。应用不会在后台自行重启被关闭的无障碍服务。
+4. 不支持本机 TCP ADB、仅提供无线配对码或禁止授予该权限的固件，请手动启用服务或使用下方外部脚本。写入权限与服务连接状态分开判断，授权成功不代表服务已经连接。
+
+如需撤销写入权限，可通过已授权的 ADB 主机执行以下命令（示例为主用户 0）。撤销写入权限不会关闭已启用的字幕服务，可在系统无障碍设置中单独关闭。
 
 ```bash
-bash echosub-tv.sh 192.168.31.234:5555 enable
+adb shell pm revoke --user 0 com.gtaviradio.subtitles.tv android.permission.WRITE_SECURE_SETTINGS
 ```
 
-确认首页显示「已连接」，选择「先退后台，5 秒后显示」。首页完全退到后台后才开始计时，等待期间返回首页会取消测试。先在桌面观察 10 秒，再切换 HDMI 检查字幕计时。
+### 字幕设置与服务
 
-在 MiTV-MFTP0（Android 9，固件 23.2.10.6129）上，「先显示字幕，再退后台」会触发系统强制停止并移除 EchoSub 无障碍配置。该选项仅用于对照测试。若已断开，可重新运行上面的启用命令。「停止所有字幕」只停止显示。要从无障碍配置移除 EchoSub 并保留其他服务，执行以下命令。
+- 在「字幕设置」使用上下键选择项目，左右键调整。右侧 HUD 用浅色区域标示字幕位置。距底部高度为 0–160 dp，每次调整 8 dp。水平对齐支持居左、居中和居右。
+- 字幕语言、字号、位置和 HDMI 时间偏移自动保存。时间偏移范围为 ±500 ms，正值延后。恢复默认设置仅重置这五项。
+- 在列表第一行按上键进入页签，左右切换，按下键返回列表。手柄 L1 / R1 或遥控器上页 / 下页键可直接切换。
+- 「字幕服务」提供 HDMI 直采（限适配设备）、接收手机字幕、停止字幕和无障碍授权。UDP 18765 接收和 HDMI 识别均在无障碍服务断开时停止。
+- 字幕使用 `TYPE_ACCESSIBILITY_OVERLAY`，服务不订阅无障碍事件，也不获取屏幕内容或按键。「停止字幕」会保留无障碍授权。
+
+如果固件隐藏了系统入口且本机授权不可用，可在已连接电视的 Linux 主机上使用脚本（主用户 0）。将地址替换为电视地址，启用和关闭时分别执行对应命令。
 
 ```bash
-bash echosub-tv.sh 192.168.31.234:5555 disable
+bash tools/echosub-tv.sh 192.168.31.234:5555 enable
+bash tools/echosub-tv.sh 192.168.31.234:5555 disable
 ```
 
 配置好 JDK 17 与下文所需的 Android SDK / NDK / CMake 后，在 Android Studio 的 **Build Variants** 中将 `app` 选择为 **tvDebug**。新导入项目默认选择 TV flavor；已打开过的项目可能保留旧的选择，需要手动切换。
@@ -68,12 +79,12 @@ bash echosub-tv.sh 192.168.31.234:5555 disable
 在仓库根目录通过 Gradle Wrapper 构建 TV 调试包并运行单元测试：
 
 ```powershell
-.\gradlew.bat :app:assembleTvDemo :app:testTvDebugUnitTest --no-daemon
+.\gradlew.bat :app:assembleTvDebug :app:testTvDebugUnitTest --no-daemon
 ```
 
-不要使用 `assemble` / `assembleDebug` 构建无资源包的模拟版，它们会同时构建手机端，触发 `checkExternalPacks`；`tvRelease` 也需要资源包。
+不要使用 `assemble` / `assembleDebug` 构建无资源包的 TV 调试版，它们会同时构建手机端，触发 `checkExternalPacks`；`tvRelease` 也需要资源包。
 
-`assembleTvDemo` 调用 `assembleTvDebug`。构建前将 `base_packs.zip` 中的 `radio`、`music`、`npc` 三个目录解压至 `resources/apk_assets/packs/`，调试包就会包含真实指纹和字幕。缺少资源时仍可构建调试包测试模拟模式，启动直采会显示缺少基础库。手机端和 TV Release 会在构建时检查资源。
+构建前将 `base_packs.zip` 中的 `radio`、`music`、`npc` 三个目录解压至 `resources/apk_assets/packs/`，调试包就会包含真实指纹和字幕。缺少资源时仍可构建调试包使用局域网字幕，启动直采会显示缺少基础库。手机端和 TV Release 会在构建时检查资源。
 
 ```powershell
 adb install -r app/build/outputs/apk/tv/debug/app-tv-debug.apk
@@ -88,8 +99,6 @@ adb shell am start -n com.gtaviradio.subtitles.tv/com.gtaviradio.subtitles.tv.Tv
 ```powershell
 gradle connectedTvDebugAndroidTest --no-daemon
 ```
-
-Step 1 当前验证状态：TV Debug APK 与设备端测试包已构建成功，9 项模拟时间轴单元测试通过，APK 签名验证通过。设备端测试尚未运行，系统授权页面、遥控器实际交互和 HDMI 叠层效果仍需电视实测。
 
 ---
 

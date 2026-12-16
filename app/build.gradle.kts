@@ -68,7 +68,7 @@ android {
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.31.6"
+            version = "4.0.2"
         }
     }
     androidResources {
@@ -90,6 +90,9 @@ android {
 }
 
 dependencies {
+    add("tvImplementation", "dev.mobile:dadb:1.2.9") {
+        exclude(group = "org.graalvm.buildtools", module = "junit-platform-native")
+    }
     val composeBom = platform("androidx.compose:compose-bom:2024.02.01")
     implementation(composeBom)
     implementation("androidx.core:core-ktx:1.12.0")
@@ -129,8 +132,7 @@ val checkExternalPacks by tasks.registering {
                     missing.take(6).forEach { appendLine("   - $it") }
                     if (missing.size > 6) appendLine("   ... 共缺少 ${missing.size} 个文件")
                     appendLine()
-                    appendLine(" TV 模拟测试无需这些资源：选择 tvDebug，或运行 :app:assembleTvDemo。")
-                    appendLine(" assemble / assembleDebug 会同时构建手机端，请勿用于无资源包模拟测试。")
+                    appendLine(" 仅使用局域网字幕可运行 :app:assembleTvDebug，无需指纹包。")
                     appendLine()
                     appendLine(" 请先通过以下任一方式准备资源包到 resources/ 目录后再编译：")
                     appendLine(" 1) 从 GameSub 完整包转换生成：")
@@ -142,12 +144,6 @@ val checkExternalPacks by tasks.registering {
             )
         }
     }
-}
-
-tasks.register("assembleTvDemo") {
-    group = "build"
-    description = "Build the TV debug APK for simulated subtitles without requiring fingerprint packs."
-    dependsOn("assembleTvDebug")
 }
 
 tasks.configureEach {

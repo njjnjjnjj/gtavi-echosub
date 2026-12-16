@@ -8,9 +8,9 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-internal enum class HdmiInput(val port: Int, val sourceId: Int, val accessibility: Boolean) {
-    MITV(3, 25, true),
-    REDMI(2, 24, false);
+internal enum class HdmiInput(val port: Int, val sourceId: Int) {
+    MITV(3, 25),
+    REDMI(2, 24);
 
     val label get() = "HDMI $port"
 

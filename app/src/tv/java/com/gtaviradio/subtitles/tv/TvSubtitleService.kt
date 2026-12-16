@@ -11,7 +11,6 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.gtaviradio.subtitles.R
@@ -27,7 +26,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class TvSubtitleService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val prefs by lazy { TvMode.preferences(this) }
-    private val renderer by lazy { CaptionRenderer(this) }
     private var worker: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -39,13 +37,13 @@ class TvSubtitleService : Service() {
         }
         val mode = TvMode.values().firstOrNull { it.name == intent.getStringExtra(EXTRA_MODE) }
         val input = HdmiInput.current.takeIf { mode == TvMode.HDMI }
-        val accessible = input?.accessibility == true
-        if (accessible && TvAccessibilityService.status.value == TvAccessibilityService.Status.DISCONNECTED) {
-            fail("请重新启用 EchoSub 无障碍服务")
+        if (mode == null || mode == TvMode.OFF) {
+            fail("字幕来源不可用。")
             return START_NOT_STICKY
         }
-        if (mode == null || mode == TvMode.OFF || (!accessible && !Settings.canDrawOverlays(this))) {
-            fail("请先在设置主页授予悬浮窗权限。")
+        val renderer = TvAccessibilityService.createRenderer()
+        if (renderer == null) {
+            fail("请重新启用 EchoSub 无障碍服务")
             return START_NOT_STICKY
         }
         if (mode == TvMode.HDMI && (input == null ||
@@ -67,29 +65,23 @@ class TvSubtitleService : Service() {
             fail("无法启动前台字幕服务：${failure.message}")
             return START_NOT_STICKY
         }
-        TvAccessibilityService.stopDemo()
         running = true
         val previous = worker
         previous?.cancel()
-        renderer.clear()
-        prefs.edit().remove(KEY_HDMI).putString(TvMode.KEY, mode.name).putBoolean(KEY_OVERLAY_READY, false)
+        prefs.edit().remove(KEY_HDMI).putString(TvMode.KEY, mode.name)
             .remove(KEY_ERROR).apply()
         worker = scope.launch {
             previous?.join()
             try {
                 when (mode) {
-                    TvMode.DEMO -> runDemo()
                     TvMode.LAN -> TvLanReceiver.captions().collect { cue ->
                         renderer.show(cue.caption, cue.durationMs)
                     }
                     TvMode.HDMI -> {
-                        val output = if (accessible) checkNotNull(TvAccessibilityService.hdmiRenderer()) {
-                            "无障碍服务已断开"
-                        } else renderer
                         HdmiRecognitionSession(applicationContext, checkNotNull(input)).run(homeVisible, { detail ->
                             Log.i(TAG, "${input.label} $detail")
                             prefs.edit().putString(KEY_HDMI, detail).apply()
-                        }) { output.show(it) }
+                        }) { renderer.show(it) }
                     }
                     TvMode.OFF -> Unit
                 }
@@ -103,16 +95,6 @@ class TvSubtitleService : Service() {
             }
         }
         return START_NOT_STICKY
-    }
-
-    private suspend fun runDemo() = playDemo(this, renderer, canContinue = {
-        val allowed = Settings.canDrawOverlays(this)
-        if (!allowed) fail("悬浮窗权限已撤销，请重新授权。")
-        allowed
-    }) {
-        if (!prefs.getBoolean(KEY_OVERLAY_READY, false)) {
-            prefs.edit().putBoolean(KEY_OVERLAY_READY, true).apply()
-        }
     }
 
     private fun notification(mode: TvMode): Notification {
@@ -135,15 +117,14 @@ class TvSubtitleService : Service() {
 
     private fun fail(message: String) {
         prefs.edit().putString(KEY_ERROR, message).putString(TvMode.KEY, TvMode.OFF.name)
-            .putBoolean(KEY_OVERLAY_READY, false).apply()
+            .apply()
         stopSelf()
     }
 
     override fun onDestroy() {
         running = false
         scope.cancel()
-        renderer.clear()
-        prefs.edit().putString(TvMode.KEY, TvMode.OFF.name).putBoolean(KEY_OVERLAY_READY, false).apply()
+        prefs.edit().putString(TvMode.KEY, TvMode.OFF.name).apply()
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()
     }
@@ -157,7 +138,6 @@ class TvSubtitleService : Service() {
         const val ACTION_STOP = "com.gtaviradio.subtitles.tv.STOP"
         const val EXTRA_MODE = "mode"
         const val KEY_ERROR = "service_error"
-        const val KEY_OVERLAY_READY = "overlay_ready"
         private const val CHANNEL_ID = "echosub_overlay"
         private const val NOTIFICATION_ID = 60
         private const val TAG = "EchoSubTv"

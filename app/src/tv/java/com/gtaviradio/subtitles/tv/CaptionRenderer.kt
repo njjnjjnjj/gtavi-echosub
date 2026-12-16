@@ -1,20 +1,19 @@
 package com.gtaviradio.subtitles.tv
 
-import android.content.Context
+import android.accessibilityservice.AccessibilityService
 import android.graphics.PixelFormat
 import android.os.Handler
 import android.os.Looper
+import android.util.DisplayMetrics
 import android.view.Gravity
 import android.view.WindowManager
 import kotlin.math.roundToInt
 
-internal class CaptionRenderer(private val context: Context, private val accessibility: Boolean = false) {
+internal class CaptionRenderer(private val context: AccessibilityService) {
     private val windows = context.getSystemService(WindowManager::class.java)
     private val main = Handler(Looper.getMainLooper())
     private val expire = Runnable { clear() }
     private var view: CaptionView? = null
-
-    val isAttached: Boolean get() = view?.isAttachedToWindow == true
 
     fun show(caption: TvCaption, durationMs: Long? = null) {
         main.removeCallbacks(expire)
@@ -23,13 +22,8 @@ internal class CaptionRenderer(private val context: Context, private val accessi
             return
         }
         val appearance = CaptionAppearance.read(context)
-        val display = context.resources.displayMetrics
-        val scale = minOf(display.widthPixels / 1920f, display.heightPixels / 1080f)
-        val window = windowParameters(
-            (display.widthPixels * 0.90f).roundToInt(),
-            (display.heightPixels * 0.32f).roundToInt(),
-            (appearance.bottomMarginDp * display.density).roundToInt(), accessibility
-        )
+        val geometry = CaptionGeometry(context.resources.displayMetrics, appearance)
+        val window = windowParameters(geometry.width, geometry.height, geometry.margin)
         val existing = view
         if (existing == null) {
             val subtitle = CaptionView(context)
@@ -38,7 +32,7 @@ internal class CaptionRenderer(private val context: Context, private val accessi
         } else {
             windows.updateViewLayout(existing, window)
         }
-        view?.setCaption(caption, appearance, scale)
+        view?.setCaption(caption, appearance, geometry.scale)
         durationMs?.let { main.postDelayed(expire, it) }
     }
 
@@ -50,9 +44,8 @@ internal class CaptionRenderer(private val context: Context, private val accessi
     }
 
     companion object {
-        fun windowParameters(width: Int, height: Int, bottomMargin: Int, accessibility: Boolean = false) = WindowManager.LayoutParams(
-            width, height, if (accessibility) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
-            else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        fun windowParameters(width: Int, height: Int, bottomMargin: Int) = WindowManager.LayoutParams(
+            width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -60,9 +53,16 @@ internal class CaptionRenderer(private val context: Context, private val accessi
         ).apply {
             gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = bottomMargin
-            // Android 12+ blocks touch pass-through above the untrusted overlay opacity limit.
-            alpha = if (accessibility) 1f else 0.8f
+            alpha = 1f
             title = "GTA VI EchoSub subtitles"
         }
     }
+}
+
+internal class CaptionGeometry(display: DisplayMetrics, appearance: CaptionAppearance) {
+    val width = (display.widthPixels * .90f).roundToInt()
+    val height = (display.heightPixels * .32f).roundToInt()
+    val margin = (appearance.bottomMarginDp * display.density).roundToInt()
+        .coerceIn(0, display.heightPixels - height)
+    val scale = minOf(display.widthPixels / 1920f, display.heightPixels / 1080f)
 }

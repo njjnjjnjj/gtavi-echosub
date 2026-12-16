@@ -28,20 +28,14 @@ class TvOverlayTest {
 
     @Test fun windowIsTransparentAndNeverTakesInput() {
         val window = CaptionRenderer.windowParameters(800, 200, 32)
-        assertEquals(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, window.type)
+        assertEquals(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, window.type)
         assertEquals(PixelFormat.TRANSLUCENT, window.format)
         assertEquals(Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, window.gravity)
         assertEquals(32, window.y)
         val required = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         assertEquals(required, window.flags and required)
-        assertTrue(window.alpha <= 0.8f)
-    }
-
-    @Test fun accessibilityWindowDoesNotInterceptInput() {
-        val window = CaptionRenderer.windowParameters(800, 200, 32, accessibility = true)
-        assertEquals(WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, window.type)
-        assertEquals(CaptionRenderer.windowParameters(800, 200, 32).flags, window.flags)
+        assertEquals(1f, window.alpha, 0f)
     }
 
     @Test fun defaultsToBottomAndCyclesLanguages() {
@@ -64,18 +58,46 @@ class TvOverlayTest {
         assertEquals(CaptionAppearance.Size.LARGE, CaptionAppearance.read(context).size)
     }
 
-    @Test fun dpadMovesBetweenActionButtons() {
+    @Test fun settingsCanBeRestoredWithoutChangingTheService() {
+        CaptionAppearance.changeAlignment(context, -1)
+        assertEquals(CaptionAppearance.Alignment.LEFT, CaptionAppearance.read(context).alignment)
+        CaptionAppearance.changeSize(context, -1)
+        CaptionAppearance.changeMode(context, -1)
+        CaptionAppearance.adjustMargin(context, 48)
+        CaptionAppearance.adjustOffset(context, 150)
+        val service = TvMode.read(TvMode.preferences(context))
+        CaptionAppearance.restoreDefaults(context)
+        val defaults = CaptionAppearance.read(context)
+        assertEquals(CaptionAppearance.Alignment.CENTER, defaults.alignment)
+        assertEquals(CaptionMode.INLINE, defaults.mode)
+        assertEquals(CaptionAppearance.Size.MEDIUM, defaults.size)
+        assertEquals(0, defaults.bottomMarginDp)
+        assertEquals(0, defaults.offsetMs)
+        assertEquals(service, TvMode.read(TvMode.preferences(context)))
+    }
+
+    @Test fun dpadAdjustsPositionAndSwitchesToServices() {
         ActivityScenario.launch(TvSubtitleActivity::class.java).use { scenario ->
             var firstFocus = 0
             scenario.onActivity { activity ->
                 assertTrue(activity.currentFocus is Button)
-                assertTrue((activity.currentFocus as Button).text.contains(if (HdmiInput.current == null) "先退后台，5 秒后显示" else "直采识别"))
+                assertEquals("距底部高度", (activity.currentFocus as Button).text.toString())
                 firstFocus = activity.currentFocus!!.id
             }
-            InstrumentationRegistry.getInstrumentation().sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            val remote = InstrumentationRegistry.getInstrumentation()
+            remote.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT)
+            remote.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+            remote.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_LEFT)
             scenario.onActivity { activity ->
                 assertTrue(activity.currentFocus is Button)
                 assertNotEquals(firstFocus, activity.currentFocus!!.id)
+                assertEquals(8, CaptionAppearance.read(context).bottomMarginDp)
+                assertEquals(CaptionAppearance.Alignment.LEFT, CaptionAppearance.read(context).alignment)
+            }
+            remote.sendKeyDownUpSync(KeyEvent.KEYCODE_BUTTON_R1)
+            scenario.onActivity { activity ->
+                val label = (activity.currentFocus as Button).text
+                assertTrue(label.contains(if (HdmiInput.current == null) "接收手机字幕" else "直采识别"))
             }
         }
     }
