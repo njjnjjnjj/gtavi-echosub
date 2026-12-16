@@ -15,22 +15,18 @@ import java.io.File
 import java.net.ConnectException
 
 internal object TvAccessibilityAccess {
+    const val ADB_PORT = 5555
     private const val PERMISSION = Manifest.permission.WRITE_SECURE_SETTINGS
 
     fun canWrite(context: Context) =
         context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
 
-    class DiscoveryFailure(val discovery: LocalAdbDiscovery.Result) : Exception()
+    class ConnectionFailure(cause: Throwable? = null) : Exception(cause)
 
     // Called only after explicit confirmation. No reusable ADB key or general shell interface.
-    suspend fun grant(context: Context, manualPort: Int?, onConnecting: (Int) -> Unit) = withContext(Dispatchers.IO) {
-        if (canWrite(context)) return@withContext
-        val discovered = LocalAdbDiscovery.find(context)
-        if (canWrite(context)) return@withContext
-        val device = TvDevice.current
-        val ports = if (manualPort == null) discovered.candidates(device.port(context))
-            else listOf(manualPort).filter(discovered::accepts)
-        if (ports.isEmpty()) throw DiscoveryFailure(discovered)
+    // Returns true if WRITE_SECURE_SETTINGS was granted; false if it fell back to direct ADB enablement.
+    suspend fun grant(context: Context, onConnecting: () -> Unit): Boolean = withContext(Dispatchers.IO) {
+        if (canWrite(context)) return@withContext true
         val privateKey = File.createTempFile("echosub-", ".key", context.cacheDir)
         val publicKey = File(privateKey.path + ".pub")
         val key = try {
@@ -40,29 +36,42 @@ internal object TvAccessibilityAccess {
             privateKey.delete()
             publicKey.delete()
         }
-        for (port in ports) {
-            withContext(Dispatchers.Main) { onConnecting(port) }
-            Dadb.create("127.0.0.1", port, key, connectTimeout = 3000, socketTimeout = 60000).use { adb ->
-                // Only try another port on connection refusal, never after authorization.
-                val shellSupported = try {
-                    adb.supportsFeature("shell_v2")
-                } catch (_: ConnectException) {
-                    return@use
-                }
-                check(shellSupported) { "设备不支持 ADB shell v2。" }
-                // Older pm implementations pass the user ID straight to the permission service.
-                val userId = adb.shell("am get-current-user").output.trim().toInt()
-                check(userId >= 0)
-                currentCoroutineContext().ensureActive()
-                val result = adb.shell("pm grant --user $userId ${context.packageName} $PERMISSION")
-                check(result.exitCode == 0 && canWrite(context)) {
-                    "设备未授予安全设置写入权限，请通过无障碍服务设置手动启用。"
-                }
-                device.remember(context, port)
-                return@withContext
+        withContext(Dispatchers.Main) { onConnecting() }
+        Dadb.create("127.0.0.1", ADB_PORT, key, connectTimeout = 3000, socketTimeout = 60000).use { adb ->
+            val shellSupported = try {
+                adb.supportsFeature("shell_v2")
+            } catch (failure: ConnectException) {
+                throw ConnectionFailure(failure)
             }
+            check(shellSupported) { "设备不支持 ADB shell v2。" }
+            // Older pm implementations pass the user ID straight to the permission service.
+            val userId = adb.shell("am get-current-user").output.trim().toInt()
+            check(userId >= 0)
+            currentCoroutineContext().ensureActive()
+            val result = adb.shell("pm grant --user $userId ${context.packageName} $PERMISSION")
+            if (result.exitCode == 0 && canWrite(context)) {
+                return@withContext true
+            }
+            // Fallback for firmwares that block `pm grant WRITE_SECURE_SETTINGS` via ADB:
+            // enable the accessibility service directly over the active ADB session.
+            val service = ComponentName(context, TvAccessibilityService::class.java)
+            val before = adb.shell("settings --user $userId get secure ${Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES}")
+                .output.trim().takeUnless { it == "null" }
+            if (before != null && before.contains('\'')) {
+                error("无障碍服务列表包含异常字符，请在系统设置中手动启用。")
+            }
+            val updated = includeService(before, service.flattenToString(), service.flattenToShortString())
+            if (updated != before) {
+                val putResult = adb.shell("settings --user $userId put secure ${Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES} '$updated'")
+                check(putResult.exitCode == 0) { "设备拒绝写入无障碍服务配置，请通过无障碍服务设置手动启用。" }
+            }
+            val enabled = adb.shell("settings --user $userId get secure ${Settings.Secure.ACCESSIBILITY_ENABLED}").output.trim()
+            if (enabled != "1") {
+                val enableResult = adb.shell("settings --user $userId put secure ${Settings.Secure.ACCESSIBILITY_ENABLED} 1")
+                check(enableResult.exitCode == 0) { "请在系统设置中手动打开无障碍功能。" }
+            }
+            return@withContext false
         }
-        throw DiscoveryFailure(discovered)
     }
 
     suspend fun enable(context: Context) = withContext(Dispatchers.IO) {

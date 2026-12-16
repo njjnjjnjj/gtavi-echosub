@@ -52,14 +52,11 @@ class TvSubtitleActivity : ComponentActivity() {
     private lateinit var margin: SettingsRow
     private lateinit var offset: SettingsRow
     private lateinit var preview: CaptionHudView
-    private enum class Menu { DISPLAY, SERVICE, SYSTEM, ACCESS, PORT }
+    private enum class Menu { DISPLAY, SERVICE, SYSTEM, ACCESS }
     private var selectedPage = Menu.DISPLAY
     private lateinit var switchPage: (Menu) -> Unit
     private lateinit var accessOrigin: SettingsRow
-    private lateinit var manual: SettingsRow
     private lateinit var refreshDetails: () -> Unit
-    private var discovery: LocalAdbDiscovery.Result? = null
-    private var lastPort: Int? = null
     private val prefs by lazy { TvMode.preferences(this) }
     private var message = ""
     private lateinit var source: SettingsRow
@@ -188,10 +185,9 @@ class TvSubtitleActivity : ComponentActivity() {
         val service = column()
         val system = column()
         val access = column()
-        val ports = column()
         val footer = text("", 12, true).apply { gravity = Gravity.END }
         root.addView(footer)
-        val panels = listOf(display, service, system, access, ports).map { content ->
+        val panels = listOf(display, service, system, access).map { content ->
             ScrollView(this).apply {
                 isFocusable = false
                 visibility = View.GONE
@@ -209,14 +205,6 @@ class TvSubtitleActivity : ComponentActivity() {
         val choices = LinearLayout(this).apply { visibility = View.GONE }
         var dismissChoices: () -> Unit = {}
         val details = mutableMapOf<SettingsRow, () -> String>()
-        fun showEditor() {
-            current?.isSelected = false
-            current = null
-            heading.text = "手动指定端口"
-            help.text = TvDevice.current.summary + "\n\n请输入传统网络 ADB 端口（1–65535）。前导零会自动忽略。\n\n" +
-                "可直接按数字键，或用方向键逐位调整。触屏可点数字上方或下方。按确认结束编辑，再选择「连接并授权」。"
-            footer.text = "← →  移动       ↑ ↓  修改       确认  完成编辑       返回  取消"
-        }
         fun describe(item: SettingsRow, selected: Boolean) {
             current?.isSelected = false
             if (item.parent !== choices && choices.visibility == View.VISIBLE) dismissChoices()
@@ -306,8 +294,8 @@ class TvSubtitleActivity : ComponentActivity() {
         val debug = row(system, "ADB 调试信息", "")
         details[info] = { TvDevice.current.info }
         details[debug] = {
-            TvDevice.current.adbInfo(this) +
-                "\n\n授权时先自动检测，再尝试默认端口和已保存的机型端口。检测失败后可手动输入。"
+            TvDevice.current.adbInfo +
+                "\n\n授权时直接连接本机 127.0.0.1:${TvAccessibilityAccess.ADB_PORT}。"
         }
         section(system, "应用")
         val reset = row(system, "恢复字幕默认设置", "恢复默认位置、语言、文字样式、背景和时间偏移。保留授权和当前服务。")
@@ -320,8 +308,9 @@ class TvSubtitleActivity : ComponentActivity() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         row(system, "关于 EchoSub", "EchoSub   v$version\n\n在电视本地识别 HDMI 游戏音频，显示同步双语字幕。")
         section(access, "字幕服务  /  授权管理")
-        val consent = "开启传统网络 ADB 调试后，按确认开始查找本机端口。\n\n授权允许 EchoSub 长期修改系统安全设置，仅用于按你的操作启用字幕无障碍服务。请只允许本次调试，完成后关闭调试。"
-        permission = row(access, "自动检测并授权", consent)
+        val consent = "开启网络 ADB 调试（端口 ${TvAccessibilityAccess.ADB_PORT}）后，按确认连接本机 ADB。\n\n" +
+            "应用会优先申请安全设置写入权限以方便后续恢复；若固件限制该权限，将直接通过 ADB 启用字幕无障碍服务。请仅允许本次调试，完成后关闭调试。"
+        permission = row(access, "连接本机 ADB 授权", consent)
         details[permission] = {
             val canWrite = TvAccessibilityAccess.canWrite(this)
             val state = TvAccessibilityService.status.value
@@ -334,19 +323,11 @@ class TvSubtitleActivity : ComponentActivity() {
                 }
         }
         permission.setOnClickListener { requestAccessibility() }
-        manual = row(access, "手动指定端口", "未找到可用端口时，可以填写电视开发者选项中提供的传统网络调试端口。")
-        manual.setOnClickListener { switchPage(Menu.PORT) }
         row(access, "打开无障碍设置", "在系统设置中打开或关闭「EchoSub 字幕」。服务仅用于显示字幕。")
             .setOnClickListener { openAccessibility() }
         row(access, "返回字幕服务", "返回 HDMI 信号源和识别设置。").setOnClickListener { switchPage(Menu.SERVICE) }
 
-        section(ports, "授权管理  /  ADB 端口")
-        val editor = PortEditor(this)
-        ports.addView(editor, LinearLayout.LayoutParams(-1, px(102)).apply { bottomMargin = px(10) })
-        val connect = row(ports, "连接并授权", consent)
-        val retry = row(ports, "重新自动检测", consent)
-        val leave = row(ports, "返回授权管理", "放弃本次输入并返回。")
-        val firstRows = listOf(margin, source, info, permission, connect)
+        val firstRows = listOf(margin, source, info, permission)
         val tabButtons = listOf("字幕设置", "字幕服务", "系统设置").map { label ->
             text(label, 14, true).apply {
                 gravity = Gravity.CENTER
@@ -393,8 +374,8 @@ class TvSubtitleActivity : ComponentActivity() {
             val index = page.ordinal
             selectedPage = page
             cancelReset(false)
-            if (previous != page && !authorizing && page != Menu.PORT) message = ""
-            val nested = page == Menu.ACCESS || page == Menu.PORT
+            if (previous != page && !authorizing) message = ""
+            val nested = page == Menu.ACCESS
             val tab = if (nested) Menu.SERVICE.ordinal else index
             tabButtons.forEachIndexed { i, button ->
                 button.isFocusable = !nested
@@ -405,25 +386,12 @@ class TvSubtitleActivity : ComponentActivity() {
                 button.invalidate()
             }
             panels[index].visibility = View.VISIBLE
-            val target = when {
-                page == Menu.SERVICE && previous == Menu.ACCESS -> accessOrigin
-                page == Menu.ACCESS && previous == Menu.PORT && manual.visibility == View.VISIBLE -> manual
-                else -> firstRows[index]
-            }
-            if (page == Menu.PORT) {
-                previewSource = false
-                hdmiPreview.reset()
-                hdmiPreview.frame.visibility = View.GONE
-                editor.reset(lastPort ?: TvDevice.current.port(this) ?: LocalAdbDiscovery.DEFAULT_PORT)
-                showEditor()
-                editor.requestFocus()
-            } else {
-                describe(target, focusRow)
-                if (focusRow) target.requestFocus()
-                else footer.text = "← →  切换页签       ↓  进入列表"
-            }
+            val target = if (page == Menu.SERVICE && previous == Menu.ACCESS) accessOrigin else firstRows[index]
+            describe(target, focusRow)
+            if (focusRow) target.requestFocus()
+            else footer.text = "← →  切换页签       ↓  进入列表"
             panels.forEachIndexed { i, panel -> if (i != index) panel.visibility = View.GONE }
-            if (previous != page && (nested || previous == Menu.ACCESS || previous == Menu.PORT)) {
+            if (previous != page && (nested || previous == Menu.ACCESS)) {
                 panels[index].apply {
                     animate().cancel()
                     translationX = px(22) * if (previous.ordinal < index) 1f else -1f
@@ -453,34 +421,9 @@ class TvSubtitleActivity : ComponentActivity() {
             select(page, true)
         }
         accessOrigin = manage
-        editor.setOnFocusChangeListener { _, focused -> if (focused) showEditor() }
-        editor.setOnClickListener { connect.requestFocus() }
-        connect.nextFocusUpId = editor.id
-        connect.setOnClickListener {
-            if (!authorizing) {
-                val port = editor.port
-                if (discovery?.accepts(port) != true) {
-                    message = "请输入 1–65535 的传统 ADB 端口，不能使用配对或 TLS 端口。"
-                    editor.requestFocus()
-                    updateStatus()
-                } else {
-                    lastPort = port
-                    enableAccessibility(grant = true, manualPort = port)
-                }
-            }
-        }
-        retry.setOnClickListener {
-            if (!authorizing) {
-                switchPage(Menu.ACCESS)
-                permission.requestFocus()
-                requestAccessibility()
-            }
-        }
-        leave.setOnClickListener { switchPage(Menu.ACCESS) }
         onBackPressedDispatcher.addCallback(this) {
             when {
                 choices.visibility == View.VISIBLE -> cancelReset(true)
-                selectedPage == Menu.PORT -> switchPage(Menu.ACCESS)
                 selectedPage == Menu.ACCESS -> switchPage(Menu.SERVICE)
                 else -> finish()
             }
@@ -553,48 +496,46 @@ class TvSubtitleActivity : ComponentActivity() {
         enableAccessibility(grant = true)
     }
 
-    private fun enableAccessibility(grant: Boolean, manualPort: Int? = null) {
+    private fun enableAccessibility(grant: Boolean) {
         if (authorizing) return
         authorizing = true
-        if (manualPort == null) discovery = null
-        message = if (grant) "1 / 3    正在查找本机 ADB 服务…" else "正在启用字幕服务…"
+        message = if (grant) "1 / 2    正在准备本机 ADB 连接…" else "正在启用字幕服务…"
         updateStatus()
         lifecycleScope.launch {
             try {
-                if (grant) TvAccessibilityAccess.grant(applicationContext, manualPort) { port ->
-                    message = "2 / 3    正在连接本机 ADB（端口 $port），请在 60 秒内允许本次调试。"
+                if (grant) {
+                    val grantedWrite = TvAccessibilityAccess.grant(applicationContext) {
+                        message = "2 / 2    正在连接本机 ADB（端口 ${TvAccessibilityAccess.ADB_PORT}），请在 60 秒内允许本次调试。"
+                        updateStatus()
+                    }
+                    message = if (grantedWrite) "已授权，等待系统连接字幕服务…"
+                        else "已通过 ADB 写入配置，等待系统连接字幕服务…"
                     updateStatus()
-                }
-                discovery = null
-                if (selectedPage == Menu.PORT) switchPage(Menu.ACCESS)
-                message = if (grant) "3 / 3    已授权，等待系统连接字幕服务…" else "正在启用字幕服务…"
-                updateStatus()
-                if (TvAccessibilityService.status.value == Status.DISCONNECTED) {
+                    if (grantedWrite && TvAccessibilityService.status.value == Status.DISCONNECTED) {
+                        TvAccessibilityAccess.enable(applicationContext)
+                    }
+                } else if (TvAccessibilityService.status.value == Status.DISCONNECTED) {
                     TvAccessibilityAccess.enable(applicationContext)
                 }
                 val connected = withTimeoutOrNull(8000) {
                     TvAccessibilityService.status.first { it != Status.DISCONNECTED }
                 }
                 message = when {
-                    connected == null -> "已授权，服务尚未连接。请在无障碍服务设置中检查 EchoSub 开关。"
+                    connected == null -> "已提交启用，服务尚未连接。请在无障碍服务设置中检查 EchoSub 开关。"
                     grant -> "字幕服务已连接，可以关闭 ADB 调试。请选择字幕来源。"
                     else -> "字幕服务已连接，请选择字幕来源。"
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (failure: TvAccessibilityAccess.DiscoveryFailure) {
-                message = if (manualPort == null) "未找到本机传统 ADB，请检查调试开关或手动指定端口。"
-                    else "端口 $manualPort 不可用，请检查电视的网络调试设置。"
-                discovery = failure.discovery
-                if (failure.discovery.wireless) message += " 无线配对和 TLS 端口不可用。"
-                if (selectedPage == Menu.ACCESS) switchPage(Menu.PORT)
+            } catch (_: TvAccessibilityAccess.ConnectionFailure) {
+                message = "无法连接本机 ADB（端口 ${TvAccessibilityAccess.ADB_PORT}），请确认已在开发者选项中开启网络 ADB 调试。"
             } catch (_: SocketTimeoutException) {
                 message = "ADB 授权超时，请重试并允许本次调试。"
             } catch (failure: Exception) {
                 Log.w("EchoSubTv", "Accessibility setup failed", failure)
                 message = if (TvAccessibilityAccess.canWrite(this@TvSubtitleActivity))
                     "已获写入权限，但启用失败。请在无障碍服务设置中手动启用。"
-                else "未获得授权。请确认电视支持网络 ADB 并允许调试，或使用无障碍服务设置。"
+                else "未获得授权。请确认电视支持网络 ADB（端口 ${TvAccessibilityAccess.ADB_PORT}）并允许调试，或使用无障碍服务设置。"
             } finally {
                 authorizing = false
                 updateStatus()
@@ -642,7 +583,7 @@ class TvSubtitleActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putInt("page", if (selectedPage == Menu.PORT) Menu.ACCESS.ordinal else selectedPage.ordinal)
+        outState.putInt("page", selectedPage.ordinal)
         outState.putString("pending_input", pendingInput)
         outState.putString("manual_input", manualInput)
         super.onSaveInstanceState(outState)
@@ -698,12 +639,11 @@ class TvSubtitleActivity : ComponentActivity() {
     private fun updateStatus() {
         if (!::preview.isInitialized) return
         val canWrite = TvAccessibilityAccess.canWrite(this)
-        manual.visibility = if (!canWrite && discovery != null && !authorizing) View.VISIBLE else View.GONE
         permission.text = when {
             authorizing -> "正在启用字幕服务…"
             canWrite && TvAccessibilityService.status.value != Status.DISCONNECTED -> "授权状态"
             canWrite -> "启用字幕无障碍服务"
-            else -> "自动检测并授权"
+            else -> "连接本机 ADB 授权"
         }
         refreshDetails()
         val settings = CaptionAppearance.read(this)
@@ -717,7 +657,7 @@ class TvSubtitleActivity : ComponentActivity() {
         status.text = when {
             message.isNotEmpty() -> message
             selectedPage == Menu.SYSTEM -> ""
-            selectedPage == Menu.ACCESS || selectedPage == Menu.PORT -> ""
+            selectedPage == Menu.ACCESS -> ""
             prefs.contains(TvSubtitleService.KEY_ERROR) -> prefs.getString(TvSubtitleService.KEY_ERROR, "")
             TvSubtitleService.running && TvMode.read(prefs) == TvMode.HDMI ->
                 "直采已开启 · ${prefs.getString(TvSubtitleService.KEY_HDMI, "准备中")}。返回游戏后自动恢复。"
