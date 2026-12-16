@@ -21,6 +21,9 @@ internal class SettingsRow(
 ) : Button(context) {
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
     private var direction = 1
+    val isAdjustable: Boolean get() = adjust != null
+    var isToggle = false
+    var toggleChecked = false
     var onStep: (() -> Unit)? = null
     var value = ""
         set(newValue) {
@@ -71,30 +74,64 @@ internal class SettingsRow(
         val color = if (active) 0xff221a29.toInt() else 0xfff3eaf5.toInt()
         if (currentTextColor != color) setTextColor(color)
         if (active) {
-            ink.shader = LinearGradient(width * .48f, 0f, width.toFloat(), height.toFloat(),
-                Color.WHITE, 0xffb49fb8.toInt(), Shader.TileMode.CLAMP)
+            ink.style = Paint.Style.FILL
+            ink.shader = LinearGradient(
+                width * 0.42f, 0f, width.toFloat(), 0f,
+                intArrayOf(Color.WHITE, 0xCCEDE3F0.toInt(), 0x55B49FB8),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), ink)
             ink.shader = null
         }
-        ink.color = 0x43ffffff
-        ink.strokeWidth = maxOf(1f, textSize * .055f)
+        ink.style = Paint.Style.STROKE
+        ink.color = 0x33ffffff
+        ink.strokeWidth = maxOf(1f, textSize * .05f)
         canvas.drawLine(0f, height - 1f, width.toFloat(), height - 1f, ink)
         super.onDraw(canvas)
+
+        val y = height / 2f
+        val end = width - textSize * 1.1f
+        if (isToggle && adjust != null) {
+            ink.style = Paint.Style.FILL
+            ink.color = color
+            ink.textSize = textSize * 0.95f
+            ink.textAlign = Paint.Align.RIGHT
+            val pillW = textSize * 2.2f
+            val pillH = textSize * 1.15f
+            val pillLeft = end - pillW
+            val pillTop = y - pillH / 2f
+            canvas.drawText(value, pillLeft - textSize * 0.65f, y - (ink.ascent() + ink.descent()) / 2f, ink)
+            ink.color = if (toggleChecked) 0xffff7eb3.toInt() else 0x44ffffff
+            canvas.drawRoundRect(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH, pillH / 2f, pillH / 2f, ink)
+            ink.style = Paint.Style.STROKE
+            ink.strokeWidth = maxOf(1f, textSize * 0.07f)
+            ink.color = if (toggleChecked) 0x88ffffff.toInt() else 0x66ffffff
+            canvas.drawRoundRect(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH, pillH / 2f, pillH / 2f, ink)
+            ink.style = Paint.Style.FILL
+            ink.color = Color.WHITE
+            val knobR = pillH * 0.36f
+            val knobX = if (toggleChecked) pillLeft + pillW - pillH / 2f else pillLeft + pillH / 2f
+            canvas.drawCircle(knobX, y, knobR, ink)
+            return
+        }
+
+        ink.style = Paint.Style.FILL
         ink.color = color
         ink.textSize = textSize
         ink.textAlign = Paint.Align.RIGHT
-        val y = height / 2f
-        val end = width - textSize * 1.4f
         if (adjust != null) {
-            canvas.drawText(value, end - 2.45f * textSize, y - (ink.ascent() + ink.descent()) / 2, ink)
+            canvas.drawText(value, end - 2.3f * textSize, y - (ink.ascent() + ink.descent()) / 2, ink)
         }
-        ink.strokeWidth = textSize * .095f
+        ink.style = Paint.Style.STROKE
+        ink.strokeCap = Paint.Cap.ROUND
+        ink.strokeWidth = textSize * .085f
         fun arrow(x: Float, sign: Int) {
-            val edge = x - sign * textSize * .29f
-            canvas.drawLine(edge, y - textSize * .34f, x, y, ink)
-            canvas.drawLine(edge, y + textSize * .34f, x, y, ink)
+            val edge = x - sign * textSize * .28f
+            canvas.drawLine(edge, y - textSize * .30f, x, y, ink)
+            canvas.drawLine(edge, y + textSize * .30f, x, y, ink)
         }
-        if (adjust != null) arrow(end - textSize * 1.65f, -1)
+        if (adjust != null) arrow(end - textSize * 1.55f, -1)
         if (hasOnClickListeners()) arrow(end, 1)
     }
 }
