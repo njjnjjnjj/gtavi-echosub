@@ -35,10 +35,11 @@ class TvSubtitleService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
-        val mode = TvMode.values().firstOrNull { it.name == intent.getStringExtra(EXTRA_MODE) }
-        val input = HdmiInput.current.takeIf { mode == TvMode.HDMI }
-        if (mode == null || mode == TvMode.OFF) {
-            fail("字幕来源不可用。")
+        val key = intent.getStringExtra(EXTRA_INPUT)
+        val input = HdmiInput.list(this).find { it.key == key }
+        val mode = TvMode.HDMI
+        if (input == null || input.unavailable) {
+            fail("所选 HDMI 输入已断开或处于待机状态。")
             return START_NOT_STICKY
         }
         val renderer = TvAccessibilityService.createRenderer()
@@ -46,8 +47,7 @@ class TvSubtitleService : Service() {
             fail("请重新启用 EchoSub 无障碍服务")
             return START_NOT_STICKY
         }
-        if (mode == TvMode.HDMI && (input == null ||
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             fail("本机不支持 HDMI 采集，或尚未授予录音权限。")
             return START_NOT_STICKY
         }
@@ -57,9 +57,7 @@ class TvSubtitleService : Service() {
             )
             val notification = notification(mode)
             if (Build.VERSION.SDK_INT >= 34) {
-                val type = if (mode == TvMode.HDMI) ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                    else ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
-                startForeground(NOTIFICATION_ID, notification, type)
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             } else startForeground(NOTIFICATION_ID, notification)
         } catch (failure: RuntimeException) {
             fail("无法启动前台字幕服务：${failure.message}")
@@ -73,18 +71,10 @@ class TvSubtitleService : Service() {
         worker = scope.launch {
             previous?.join()
             try {
-                when (mode) {
-                    TvMode.LAN -> TvLanReceiver.captions().collect { cue ->
-                        renderer.show(cue.caption, cue.durationMs)
-                    }
-                    TvMode.HDMI -> {
-                        HdmiRecognitionSession(applicationContext, checkNotNull(input)).run(homeVisible, { detail ->
-                            Log.i(TAG, "${input.label} $detail")
-                            prefs.edit().putString(KEY_HDMI, detail).apply()
-                        }) { renderer.show(it) }
-                    }
-                    TvMode.OFF -> Unit
-                }
+                HdmiRecognitionSession(applicationContext, input).run(homeVisible, { detail ->
+                    Log.i(TAG, "${input.label} $detail")
+                    prefs.edit().putString(KEY_HDMI, "${input.label} · $detail").apply()
+                }) { renderer.show(it) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
@@ -136,7 +126,7 @@ class TvSubtitleService : Service() {
             private set
         const val ACTION_START = "com.gtaviradio.subtitles.tv.START"
         const val ACTION_STOP = "com.gtaviradio.subtitles.tv.STOP"
-        const val EXTRA_MODE = "mode"
+        const val EXTRA_INPUT = "hdmi_input"
         const val KEY_ERROR = "service_error"
         private const val CHANNEL_ID = "echosub_overlay"
         private const val NOTIFICATION_ID = 60

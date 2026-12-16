@@ -12,6 +12,7 @@ import android.text.style.MetricAffectingSpan;
 import android.text.TextPaint;
 import android.text.TextUtils;
 import android.view.View;
+import com.gtaviradio.subtitles.tv.CaptionAppearance.Option;
 
 final class CaptionView extends View {
     private static final int PRIMARY_COLOR = 0xffffffff;
@@ -27,6 +28,7 @@ final class CaptionView extends View {
     private TvCaption cue;
     private CaptionAppearance appearance;
     private float scale;
+    private final Paint background = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Paint highlight;
 
     void enableHudHighlight() {
@@ -92,15 +94,16 @@ final class CaptionView extends View {
 
     private StaticLayout sourceLayout(int width, float primarySize) {
         return cue.source.isEmpty() ? null
-                : textLayout(cue.source, sourcePaint, width, primarySize * 0.80f, 1);
+                : textLayout(cue.source, sourcePaint, width, primarySize * appearance.value(Option.SOURCE_SIZE) / 100f, 1);
     }
 
-    private static StaticLayout textLayout(CharSequence text, TextPaint paint, int width, float size, int lines) {
+    private StaticLayout textLayout(CharSequence text, TextPaint paint, int width, float size, int lines) {
         paint.setTextSize(size);
         return StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
                 .setAlignment(Layout.Alignment.ALIGN_CENTER)
                 .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
                 .setIncludePad(false)
+                .setLineSpacing(lineGap(), 1f)
                 .setMaxLines(lines)
                 .setEllipsize(TextUtils.TruncateAt.END)
                 .build();
@@ -111,7 +114,7 @@ final class CaptionView extends View {
     }
 
     private float lineGap() {
-        return Math.max(2, Math.round(2 * scale));
+        return appearance.mode == CaptionMode.STACKED ? Math.round(appearance.value(Option.GAP) * scale) : 0;
     }
 
     @Override
@@ -128,21 +131,26 @@ final class CaptionView extends View {
         float shift = appearance.alignment == CaptionAppearance.Alignment.LEFT ? -slack / 2
                 : appearance.alignment == CaptionAppearance.Alignment.RIGHT ? slack / 2 : 0;
         canvas.translate(padding + shift, y);
+        float left = slack / 2 - padding;
+        float right = left + block + 2 * padding;
+        float radius = 9 * scale;
+        int color = appearance.value(Option.BACKGROUND);
+        if (color != 0) {
+            background.setColor(color);
+            background.setAlpha(255 * appearance.value(Option.OPACITY) / 100);
+            canvas.drawRoundRect(left, -padding, right, textHeight() + padding, radius, radius, background);
+        }
         if (highlight != null) {
-            float left = slack / 2 - padding;
-            float right = left + block + 2 * padding;
-            highlight.setStyle(Paint.Style.FILL);
-            highlight.setColor(0xffa294a9);
-            canvas.drawRoundRect(left, -padding, right, textHeight() + padding, 9, 9, highlight);
             highlight.setStyle(Paint.Style.STROKE);
             highlight.setStrokeWidth(3);
             highlight.setColor(0xffe6dce9);
-            canvas.drawRoundRect(left, -padding, right, textHeight() + padding, 9, 9, highlight);
+            canvas.drawRoundRect(left, -padding, right, textHeight() + padding, radius, radius, highlight);
         }
-        drawLine(canvas, primary, primaryPaint, PRIMARY_COLOR);
+        int textColor = appearance.value(Option.TEXT_COLOR);
+        drawLine(canvas, primary, primaryPaint, textColor);
         if (source != null) {
             canvas.translate(0, primary.getHeight() + lineGap());
-            drawLine(canvas, source, sourcePaint, SOURCE_COLOR);
+            drawLine(canvas, source, sourcePaint, textColor == PRIMARY_COLOR ? SOURCE_COLOR : textColor);
         }
         canvas.restore();
     }
@@ -154,16 +162,25 @@ final class CaptionView extends View {
     }
 
     private void drawLine(Canvas canvas, StaticLayout layout, TextPaint paint, int color) {
-        paint.setStrokeWidth(Math.max(2f, paint.getTextSize() * 0.115f));
-        paint.setShadowLayer(2 * scale, 0, 1.5f * scale, 0xdd000000);
-        paint.setStrokeJoin(Paint.Join.ROUND);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setColor(OUTLINE_COLOR);
-        layout.draw(canvas);
-        paint.clearShadowLayer();
+        int shadow = appearance.value(Option.SHADOW);
+        if (shadow > 0) {
+            paint.setShadowLayer(shadow * scale, 0, shadow * 0.75f * scale,
+                    shadow == 1 ? 0x99000000 : shadow == 2 ? 0xdd000000 : 0xff000000);
+        }
+        int outline = appearance.value(Option.OUTLINE);
+        if (outline > 0) {
+            // Stroke width is stored in thousandths of the current text size.
+            paint.setStrokeWidth(Math.max(1f, paint.getTextSize() * outline / 1000f));
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setColor(OUTLINE_COLOR);
+            layout.draw(canvas);
+            paint.clearShadowLayer();
+        }
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(color);
         layout.draw(canvas);
+        paint.clearShadowLayer();
     }
 
     private static Typeface font(Context context, int weight) {

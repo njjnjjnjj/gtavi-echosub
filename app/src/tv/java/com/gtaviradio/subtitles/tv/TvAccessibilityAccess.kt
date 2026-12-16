@@ -20,15 +20,17 @@ internal object TvAccessibilityAccess {
     fun canWrite(context: Context) =
         context.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
 
-    class DiscoveryFailure(val wireless: Boolean) : Exception()
+    class DiscoveryFailure(val discovery: LocalAdbDiscovery.Result) : Exception()
 
     // Called only after explicit confirmation. No reusable ADB key or general shell interface.
-    suspend fun grant(context: Context, onConnecting: (Int) -> Unit) = withContext(Dispatchers.IO) {
+    suspend fun grant(context: Context, manualPort: Int?, onConnecting: (Int) -> Unit) = withContext(Dispatchers.IO) {
         if (canWrite(context)) return@withContext
         val discovered = LocalAdbDiscovery.find(context)
         if (canWrite(context)) return@withContext
-        val ports = discovered.candidates()
-        if (ports.isEmpty()) throw DiscoveryFailure(discovered.wireless)
+        val device = TvDevice.current
+        val ports = if (manualPort == null) discovered.candidates(device.port(context))
+            else listOf(manualPort).filter(discovered::accepts)
+        if (ports.isEmpty()) throw DiscoveryFailure(discovered)
         val privateKey = File.createTempFile("echosub-", ".key", context.cacheDir)
         val publicKey = File(privateKey.path + ".pub")
         val key = try {
@@ -56,10 +58,11 @@ internal object TvAccessibilityAccess {
                 check(result.exitCode == 0 && canWrite(context)) {
                     "设备未授予安全设置写入权限，请通过无障碍服务设置手动启用。"
                 }
+                device.remember(context, port)
                 return@withContext
             }
         }
-        throw DiscoveryFailure(discovered.wireless)
+        throw DiscoveryFailure(discovered)
     }
 
     suspend fun enable(context: Context) = withContext(Dispatchers.IO) {

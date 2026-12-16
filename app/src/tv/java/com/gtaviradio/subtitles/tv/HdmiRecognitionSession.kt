@@ -29,7 +29,7 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
                 status(waiting)
                 return@collectLatest
             }
-            if (input == HdmiInput.MITV) {
+            if (HdmiInput.profile?.port == 3) {
                 status("等待后台窗口就绪")
                 delay(5_000)
             }

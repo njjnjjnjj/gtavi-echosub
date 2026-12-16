@@ -2,6 +2,7 @@ package com.gtaviradio.subtitles.tv;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+
 final class CaptionAppearance {
 
     enum Size {
@@ -23,13 +24,62 @@ final class CaptionAppearance {
         Alignment(String label) { this.label = label; }
     }
 
+    enum Option {
+        TEXT_COLOR("text_color", 0, "白色 黄色 青色 绿色 粉色 黑色",
+                0xffffffff, 0xffffdf69, 0xff88eaff, 0xff91f5b0, 0xffffabc9, 0xff101010),
+        OUTLINE("outline", 2, "关闭 细 标准 粗", 0, 60, 115, 180),
+        SHADOW("shadow", 2, "关闭 轻 标准 强", 0, 1, 2, 3),
+        GAP("line_gap", 1, "紧凑 标准 宽 松散", 0, 2, 6, 12),
+        SOURCE_SIZE("source_size", 2, "60% 70% 80% 90% 100%", 60, 70, 80, 90, 100),
+        BACKGROUND("background_color", 0, "关闭 黑色 深灰 深蓝 深紫 白色",
+                0, 0xff000000, 0xff333333, 0xff102340, 0xff362042, 0xffffffff),
+        OPACITY("background_opacity", 2, "20% 40% 60% 80% 100%", 20, 40, 60, 80, 100);
+
+        final String key;
+        final int defaultIndex;
+        final String[] labels;
+        final int[] values;
+
+        Option(String key, int defaultIndex, String labels, int... values) {
+            this.key = key;
+            this.defaultIndex = defaultIndex;
+            this.labels = labels.split(" ");
+            this.values = values;
+        }
+
+        int index(SharedPreferences prefs) {
+            int value = prefs.getInt(key, values[defaultIndex]);
+            for (int i = 0; i < values.length; i++) {
+                if (values[i] == value) return i;
+            }
+            return defaultIndex;
+        }
+    }
+
+    private final int[] indices = new int[Option.values().length];
+
+    int value(Option option) {
+        return option.values[indices[option.ordinal()]];
+    }
+
+    String label(Option option) {
+        return option.labels[indices[option.ordinal()]];
+    }
+
+    static void changeOption(Context context, Option option, int direction) {
+        SharedPreferences prefs = preferences(context);
+        int next = Math.floorMod(option.index(prefs) + direction, option.values.length);
+        prefs.edit().putInt(option.key, option.values[next]).apply();
+    }
+
     final Alignment alignment;
     final CaptionMode mode;
     final Size size;
     final int bottomMarginDp;
     final int offsetMs;
 
-    private CaptionAppearance(CaptionMode mode, Size size, int bottomMarginDp, int offsetMs, Alignment alignment) {
+    private CaptionAppearance(SharedPreferences prefs, CaptionMode mode, Size size, int bottomMarginDp, int offsetMs, Alignment alignment) {
+        for (Option option : Option.values()) indices[option.ordinal()] = option.index(prefs);
         this.alignment = alignment;
         this.mode = mode;
         this.size = size;
@@ -41,7 +91,7 @@ final class CaptionAppearance {
         SharedPreferences prefs = preferences(context);
         int index = Math.max(0, Math.min(Size.values().length - 1, prefs.getInt("size", Size.MEDIUM.ordinal())));
         int mode = Math.floorMod(prefs.getInt("caption_mode", 0), CaptionMode.values().length);
-        return new CaptionAppearance(CaptionMode.values()[mode], Size.values()[index],
+        return new CaptionAppearance(prefs, CaptionMode.values()[mode], Size.values()[index],
                 Math.max(0, Math.min(160, prefs.getInt("bottom_margin_dp", 0))),
                 Math.max(-500, Math.min(500, prefs.getInt("offset_ms", 0))),
                 Alignment.values()[Math.floorMod(prefs.getInt("alignment", 1), Alignment.values().length)]);
@@ -71,7 +121,9 @@ final class CaptionAppearance {
     }
 
     static void restoreDefaults(Context context) {
-        preferences(context).edit().remove("alignment").remove("caption_mode").remove("size")
+        SharedPreferences.Editor editor = preferences(context).edit();
+        for (Option option : Option.values()) editor.remove(option.key);
+        editor.remove("alignment").remove("caption_mode").remove("size")
                 .remove("bottom_margin_dp").remove("offset_ms").apply();
     }
 

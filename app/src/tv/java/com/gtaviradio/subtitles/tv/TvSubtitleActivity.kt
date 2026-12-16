@@ -19,12 +19,16 @@ import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.View
+import com.gtaviradio.subtitles.tv.CaptionAppearance.Option
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -44,6 +48,7 @@ class TvSubtitleActivity : ComponentActivity() {
     private lateinit var permission: SettingsRow
     private lateinit var language: SettingsRow
     private lateinit var size: SettingsRow
+    private val styleRows = mutableMapOf<Option, SettingsRow>()
     private lateinit var alignment: SettingsRow
     private lateinit var margin: SettingsRow
     private lateinit var offset: SettingsRow
@@ -52,7 +57,14 @@ class TvSubtitleActivity : ComponentActivity() {
     private lateinit var switchPage: (Int) -> Unit
     private val prefs by lazy { TvMode.preferences(this) }
     private var message = ""
-    private var pendingMode: TvMode? = null
+    private lateinit var source: SettingsRow
+    private lateinit var start: SettingsRow
+    private lateinit var hdmiPreview: HdmiPreview
+    private var previewSource = false
+    private var inputs = emptyList<HdmiInput>()
+    private var selectedInput: HdmiInput? = null
+    private var manualInput: String? = null
+    private var pendingInput: String? = null
     private var authorizing = false
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> updateStatus() }
 
@@ -63,8 +75,8 @@ class TvSubtitleActivity : ComponentActivity() {
     private val requestAudio = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) requestNotificationThenStart()
         else {
-            pendingMode = null
-            message = "未授予录音权限，不能使用 HDMI 采集。接收手机字幕无需录音。"
+            pendingInput = null
+            message = "未授予录音权限，不能使用 HDMI 采集。"
             updateStatus()
         }
     }
@@ -79,9 +91,8 @@ class TvSubtitleActivity : ComponentActivity() {
         }
         val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         trace("create sdk=${Build.VERSION.SDK_INT} debug=$debug restored=${savedInstanceState != null}")
-        pendingMode = savedInstanceState?.getString("pending_mode")?.let { name ->
-            TvMode.values().firstOrNull { it.name == name }
-        }
+        pendingInput = savedInstanceState?.getString("pending_input")
+        manualInput = savedInstanceState?.getString("manual_input")
         val host = FrameLayout(this)
         setContentView(host)
         if (savedInstanceState != null) {
@@ -161,7 +172,8 @@ class TvSubtitleActivity : ComponentActivity() {
                 intArrayOf(0xffff91b1.toInt(), 0x00ff91b1))
         }, LinearLayout.LayoutParams(-1, px(2)).apply { topMargin = px(4); bottomMargin = px(8) })
         preview = CaptionHudView(this)
-        right.addView(preview, LinearLayout.LayoutParams(-1, -2))
+        hdmiPreview = HdmiPreview(preview)
+        right.addView(hdmiPreview.frame, LinearLayout.LayoutParams(-1, -2))
         val help = text("", 14)
         right.addView(help, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(10) })
         status = text("", 13).apply { setTextColor(0xffffcee0.toInt()) }
@@ -191,6 +203,8 @@ class TvSubtitleActivity : ComponentActivity() {
             item.isSelected = selected
             heading.text = item.text
             help.text = item.description
+            previewSource = item === source || item === start
+            updatePreview()
         }
         fun row(parent: LinearLayout, label: String, hint: String, change: ((Int) -> Unit)? = null): SettingsRow {
             val adjust = change?.let { action -> { delta: Int -> action(delta); updateStatus() } }
@@ -206,7 +220,7 @@ class TvSubtitleActivity : ComponentActivity() {
             }
         }
         section(display, "字幕位置")
-        margin = row(display, "距底部高度", "左右键调整字幕高度，每次移动 8 dp。浅色区域标出字幕在画面中的位置。") {
+        margin = row(display, "距底部高度", "左右键调整字幕高度，每次移动 8 dp。浅色边框标出字幕在画面中的位置。") {
             CaptionAppearance.adjustMargin(this, it * 8)
         }
         alignment = row(display, "水平对齐", "选择居左、居中或居右。字幕会保留屏幕两侧的安全边距。") {
@@ -219,11 +233,24 @@ class TvSubtitleActivity : ComponentActivity() {
         size = row(display, "字幕字号", "调整字幕大小。长句会根据可用宽度自动缩小。") {
             CaptionAppearance.changeSize(this, it)
         }
+        fun style(option: Option, title: String, hint: String) {
+            styleRows[option] = row(display, title, hint) {
+                CaptionAppearance.changeOption(this, option, it)
+            }
+        }
+        style(Option.TEXT_COLOR, "文字颜色", "调整字幕正文颜色。电台等来源标签保留各自的颜色。")
+        style(Option.OUTLINE, "文字描边", "调整黑色描边粗细。浅色画面上可加粗描边，让文字更清晰。")
+        style(Option.SHADOW, "文字阴影", "调整文字下方的阴影强度。关闭描边时也可使用阴影。")
+        style(Option.GAP, "行距", "调整双语上下行之间的距离，也适用于换行后的中文。")
+        style(Option.SOURCE_SIZE, "原文字号比例", "按中文字号的百分比调整下方原文的大小。")
+        section(display, "字幕背景")
+        style(Option.BACKGROUND, "背景颜色", "为字幕添加底色。选择关闭可完全透出画面。")
+        style(Option.OPACITY, "背景不透明度", "数值越高，透出的画面越少。100% 为纯色背景。")
         section(display, "音画同步")
         offset = row(display, "HDMI 时间偏移", "每次调整 50 ms，正值延后，负值提前。切回 HDMI 后生效。") {
             CaptionAppearance.adjustOffset(this, it * 50)
         }
-        row(display, "恢复字幕默认设置", "恢复默认位置、语言、字号和时间偏移。保留授权和当前字幕服务。")
+        row(display, "恢复字幕默认设置", "恢复默认位置、语言、文字样式、背景和时间偏移。保留授权和当前字幕服务。")
             .setOnClickListener {
                 AlertDialog.Builder(this).setTitle("恢复字幕默认设置？")
                     .setNegativeButton("取消", null)
@@ -232,14 +259,16 @@ class TvSubtitleActivity : ComponentActivity() {
             }
 
         section(service, "字幕来源")
-        val direct = HdmiInput.current?.let { input ->
-            row(service, "启动 ${input.label} 直采识别", "允许录音并切换到 ${input.label}，匹配到游戏音频后显示字幕。").apply {
-                setOnClickListener { prepareStart(TvMode.HDMI) }
+        source = row(service, "HDMI 信号源", "左右键切换输入，默认优先选择已连接的 HDMI。选择后启动直采，回到电视对应的 HDMI 画面。") { step ->
+            if (inputs.isNotEmpty()) {
+                manualInput = inputs[Math.floorMod(inputs.indexOfFirst { it.key == selectedInput?.key } + step, inputs.size)].key
+                message = ""
+                updateInputs(inputs)
             }
         }
-        val lan = row(service, "接收手机字幕", "将手机与电视接入同一局域网，在手机端填写电视的 IPv4 地址。接收端口为 UDP 18765。")
-        lan.setOnClickListener { prepareStart(TvMode.LAN) }
-        row(service, "停止字幕", "停止识别或接收，清除画面上的字幕。无障碍服务保持连接。")
+        start = row(service, "启动 HDMI 直采识别", "允许录音并返回所选 HDMI 画面。更换输入后请再次启动，让新选择生效。")
+        start.setOnClickListener { prepareStart() }
+        row(service, "停止字幕", "停止识别，清除画面上的字幕。无障碍服务保持连接。")
             .setOnClickListener { stopAll() }
         section(service, "无障碍服务")
         permission = row(service, "启用字幕无障碍服务", "系统设置中没有无障碍入口时，可使用本机 ADB 授权。")
@@ -247,7 +276,12 @@ class TvSubtitleActivity : ComponentActivity() {
         row(service, "无障碍服务设置", "在系统设置中打开或关闭「EchoSub 字幕」。服务仅用于显示字幕。")
             .setOnClickListener { openAccessibility() }
 
-        val firstRows = listOf(margin, direct ?: lan)
+        section(service, "设备")
+        row(service, "系统信息", "查看电视品牌、型号、系统版本和本机 ADB 端口记录。").setOnClickListener {
+            AlertDialog.Builder(this).setTitle("系统信息").setMessage(TvDevice.current.info(this))
+                .setPositiveButton("关闭", null).show()
+        }
+        val firstRows = listOf(margin, source)
         val tabButtons = listOf("字幕设置", "字幕服务").map { label ->
             text(label, 14, true).apply {
                 gravity = Gravity.CENTER
@@ -269,7 +303,7 @@ class TvSubtitleActivity : ComponentActivity() {
             describe(firstRows[index], focusRow)
             footer.text = if (!focusRow) "← →  切换页签       ↓  进入列表"
                 else if (index == 0) "↑ ↓  选择       ← →  调整       自动保存       返回  退出"
-                else "↑ ↓  选择       确认  执行       返回  退出"
+                else "↑ ↓  选择       ← →  信号源       确认  执行       返回  退出"
             if (focusRow) firstRows[index].requestFocus()
         }
         tabButtons.forEachIndexed { i, tab ->
@@ -288,13 +322,39 @@ class TvSubtitleActivity : ComponentActivity() {
         switchPage = { select(it, true) }
         host.addView(root, 0, FrameLayout.LayoutParams(-1, -1))
         updateStatus()
+        source.value = "正在检测…"
         select(initialPage, true)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                HdmiInput.observe(this@TvSubtitleActivity).collect { updateInputs(it) }
+            }
+        }
         lifecycleScope.launch {
             TvAccessibilityService.status.collect {
                 if (!authorizing) message = ""
                 updateStatus()
             }
         }
+    }
+
+    private fun updateInputs(available: List<HdmiInput>) {
+        inputs = available
+        if (inputs.isNotEmpty() && inputs.none { it.key == manualInput }) manualInput = null
+        selectedInput = HdmiInput.preferred(inputs, manualInput, HdmiInput.active(this), HdmiInput.profile?.port)
+        source.value = selectedInput?.let {
+            it.label + when {
+                it.connected -> " · 已连接"
+                it.unavailable -> " · 未就绪"
+                else -> ""
+            }
+        } ?: "未检测到输入"
+        updatePreview()
+    }
+
+    private fun updatePreview() {
+        if (previewSource && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            hdmiPreview.show(selectedInput)
+        } else hdmiPreview.reset()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -324,14 +384,43 @@ class TvSubtitleActivity : ComponentActivity() {
             .show()
     }
 
-    private fun enableAccessibility(grant: Boolean) {
+    private fun requestAdbPort(discovery: LocalAdbDiscovery.Result) {
+        if (isFinishing || isDestroyed) return
+        val field = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "传统 TCP 端口（1–65535）"
+            setSingleLine()
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("手动指定本机 ADB 端口")
+            .setMessage("${TvDevice.current.summary}\n" +
+                (if (discovery.wireless) "检测到无线调试，配对码和 TLS 端口不可用。\n" else "") +
+                "请输入电视开发者选项中显示的传统网络调试端口。授权成功后按机型和系统版本保存在本机。")
+            .setView(field)
+            .setNegativeButton("取消", null)
+            .setNeutralButton("无障碍设置") { _, _ -> openAccessibility() }
+            .setPositiveButton("连接并授权", null)
+            .show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val port = field.text.toString().trim().toIntOrNull()
+            if (port == null || !discovery.accepts(port)) {
+                field.error = "请填写 1–65535 的传统 ADB 端口，不能使用配对或 TLS 端口"
+                field.requestFocus()
+            } else {
+                dialog.dismiss()
+                enableAccessibility(grant = true, manualPort = port)
+            }
+        }
+    }
+
+    private fun enableAccessibility(grant: Boolean, manualPort: Int? = null) {
         if (authorizing) return
         authorizing = true
         message = if (grant) "正在查找本机 ADB 服务…" else "正在启用字幕服务…"
         updateStatus()
         lifecycleScope.launch {
             try {
-                if (grant) TvAccessibilityAccess.grant(applicationContext) { port ->
+                if (grant) TvAccessibilityAccess.grant(applicationContext, manualPort) { port ->
                     message = "正在连接本机 ADB（端口 $port），请在 60 秒内允许本次调试。"
                     updateStatus()
                 }
@@ -351,9 +440,9 @@ class TvSubtitleActivity : ComponentActivity() {
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: TvAccessibilityAccess.DiscoveryFailure) {
-                message = if (failure.wireless)
-                    "检测到本机无线调试，当前版本暂不支持配对码和 TLS。请从无障碍服务设置手动启用。"
-                else "未找到可连接的本机 ADB。请开启传统网络 ADB 调试，或从无障碍服务设置手动启用。"
+                message = if (manualPort == null) "未找到本机传统 ADB，请检查调试开关或手动指定端口。"
+                    else "端口 $manualPort 不可用，请检查电视的网络调试设置。"
+                requestAdbPort(failure.discovery)
             } catch (_: SocketTimeoutException) {
                 message = "ADB 授权超时，请重试并允许本次调试。"
             } catch (failure: Exception) {
@@ -381,7 +470,7 @@ class TvSubtitleActivity : ComponentActivity() {
     }
 
     private fun stopAll() {
-        pendingMode = null
+        pendingInput = null
         stopService(Intent(this, TvSubtitleService::class.java))
         prefs.edit().putString(TvMode.KEY, TvMode.OFF.name)
             .remove(TvSubtitleService.KEY_ERROR).apply()
@@ -397,6 +486,7 @@ class TvSubtitleActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (::hdmiPreview.isInitialized) hdmiPreview.reset()
         prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         super.onPause()
     }
@@ -408,20 +498,26 @@ class TvSubtitleActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putInt("page", selectedPage)
-        outState.putString("pending_mode", pendingMode?.name)
+        outState.putString("pending_input", pendingInput)
+        outState.putString("manual_input", manualInput)
         super.onSaveInstanceState(outState)
     }
 
-    private fun prepareStart(mode: TvMode) {
+    private fun prepareStart() {
+        val input = selectedInput
+        if (input == null || input.unavailable) {
+            message = "请接入 HDMI 信号源并唤醒设备。"
+            updateStatus()
+            return
+        }
         if (TvAccessibilityService.status.value == Status.DISCONNECTED) {
             requestAccessibility()
             return
         }
-        pendingMode = mode
+        pendingInput = input.key
         message = ""
         updateStatus()
-        if (pendingMode == TvMode.HDMI &&
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestAudio.launch(Manifest.permission.RECORD_AUDIO)
         } else requestNotificationThenStart()
     }
@@ -434,8 +530,8 @@ class TvSubtitleActivity : ComponentActivity() {
     }
 
     private fun continueStart() {
-        val mode = pendingMode ?: return
-        pendingMode = null
+        val input = pendingInput ?: return
+        pendingInput = null
         if (TvAccessibilityService.status.value == Status.DISCONNECTED) {
             message = "无障碍服务已断开，请重新启用。"
             updateStatus()
@@ -444,7 +540,7 @@ class TvSubtitleActivity : ComponentActivity() {
         try {
             prefs.edit().remove(TvSubtitleService.KEY_ERROR).apply()
             ContextCompat.startForegroundService(this, Intent(this, TvSubtitleService::class.java)
-                .setAction(TvSubtitleService.ACTION_START).putExtra(TvSubtitleService.EXTRA_MODE, mode.name))
+                .setAction(TvSubtitleService.ACTION_START).putExtra(TvSubtitleService.EXTRA_INPUT, input))
             message = ""
             updateStatus()
             moveTaskToBack(true)
@@ -478,9 +574,17 @@ class TvSubtitleActivity : ComponentActivity() {
             prefs.contains(TvSubtitleService.KEY_ERROR) -> prefs.getString(TvSubtitleService.KEY_ERROR, "")
             TvSubtitleService.running && TvMode.read(prefs) == TvMode.HDMI ->
                 "直采已开启 · ${prefs.getString(TvSubtitleService.KEY_HDMI, "准备中")}。返回游戏后自动恢复。"
-            TvSubtitleService.running && TvMode.read(prefs) != TvMode.OFF -> "正在接收手机字幕 · UDP 18765"
             state == Status.DISCONNECTED -> "启用字幕前，请在「字幕服务」中连接无障碍服务。"
             else -> ""
+        }
+        styleRows.forEach { (option, item) ->
+            item.value = settings.label(option)
+            val visible = when (option) {
+                Option.GAP, Option.SOURCE_SIZE -> settings.mode == CaptionMode.STACKED
+                Option.OPACITY -> settings.value(Option.BACKGROUND) != 0
+                else -> true
+            }
+            item.visibility = if (visible) View.VISIBLE else View.GONE
         }
         preview.update(settings)
     }

@@ -23,6 +23,23 @@ class LocalAdbDiscoveryTest {
         assertFalse(result.wireless)
     }
 
+    @Test fun profileIsScopedAndRespectsDiscovery() {
+        val device = TvDevice("Redmi", "Xiaomi", "MiTV-MFFU1", "beekeeper", "14", 34)
+        assertEquals(5555, device.presetPort)
+        assertTrue(device.copy(sdk = 35).presetPort == null)
+        assertFalse(device.profileKey == device.copy(release = "15", sdk = 35).profileKey)
+        assertFalse(device.profileKey == device.copy(model = "Other").profileKey)
+        result.accept(Kind.TCP, 38123, local = true)
+        assertEquals(listOf(38123, 5555, 6000), result.candidates(6000))
+        assertEquals(listOf(38123, 5555), result.candidates(5555))
+        result.accept(Kind.TLS, 6000, local = true)
+        assertEquals(listOf(38123, 5555), result.candidates(6000))
+        assertFalse(result.accepts(6000))
+        assertFalse(result.accepts(0))
+        assertFalse(result.accepts(65536))
+        assertTrue(result.accepts(65535))
+    }
+
     @Test fun neverUsesWirelessPortsForLegacyAdb() {
         result.accept(Kind.PAIRING, 37123, local = true)
         result.accept(Kind.TLS, 39123, local = true)

@@ -30,10 +30,14 @@ internal class HdmiAudioCapture(private val context: Context, private val port: 
     @SuppressLint("MissingPermission")
     private fun capture(listener: CaptureStreamListener) {
         val audio = context.getSystemService(AudioManager::class.java)
-        val hdmi = audio.getDevices(AudioManager.GET_DEVICES_INPUTS)
-            .firstOrNull { it.type == AudioDeviceInfo.TYPE_HDMI }
+        val devices = audio.getDevices(AudioManager.GET_DEVICES_INPUTS)
+            .filter { it.type == AudioDeviceInfo.TYPE_HDMI }
+        val direct = devices.singleOrNull { HdmiInput.number(it.productName.toString()) == port.port }
+        val hdmi = direct ?: devices.singleOrNull()?.takeIf {
+            HdmiInput.number(it.productName.toString()) == null && port.canUseSharedRoute(HdmiInput.list(context))
+        }
         if (hdmi == null || !port.isSelected(context)) {
-            listener.onCaptureFatal("${port.label} 音频输入不可用")
+            listener.onCaptureFatal("${port.label} 音频路由无法确认，请切到该输入并断开其他 HDMI 信号")
             return
         }
 
@@ -100,6 +104,10 @@ internal class HdmiAudioCapture(private val context: Context, private val port: 
                 measuredFrames += frames
                 val now = SystemClock.elapsedRealtime()
                 if (now >= nextMeasurement) {
+                    if (direct == null && port.sourceId == null && !port.canUseSharedRoute(HdmiInput.list(context))) {
+                        listener.onCaptureFatal("无法确认 ${port.label} 的共享音频路由，已停止采集")
+                        return
+                    }
                     val silenced = if (Build.VERSION.SDK_INT >= 29) {
                         input.activeRecordingConfiguration?.isClientSilenced
                     } else null

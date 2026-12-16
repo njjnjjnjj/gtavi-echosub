@@ -58,6 +58,26 @@ class TvOverlayTest {
         assertEquals(CaptionAppearance.Size.LARGE, CaptionAppearance.read(context).size)
     }
 
+    @Test fun styleOptionsPersistCycleAndReset() {
+        val defaults = CaptionAppearance.read(context)
+        assertEquals(0, defaults.value(CaptionAppearance.Option.BACKGROUND))
+        assertEquals(80, defaults.value(CaptionAppearance.Option.SOURCE_SIZE))
+        for (option in CaptionAppearance.Option.values()) {
+            CaptionAppearance.changeOption(context, option, -1)
+            val changed = CaptionAppearance.read(context)
+            assertNotEquals(defaults.value(option), changed.value(option))
+            assertNotEquals(defaults.label(option), changed.label(option))
+            CaptionAppearance.changeOption(context, option, 1)
+            assertEquals(defaults.value(option), CaptionAppearance.read(context).value(option))
+            CaptionAppearance.changeOption(context, option, 1)
+        }
+        CaptionAppearance.restoreDefaults(context)
+        val restored = CaptionAppearance.read(context)
+        for (option in CaptionAppearance.Option.values()) {
+            assertEquals(defaults.value(option), restored.value(option))
+        }
+    }
+
     @Test fun settingsCanBeRestoredWithoutChangingTheService() {
         CaptionAppearance.changeAlignment(context, -1)
         assertEquals(CaptionAppearance.Alignment.LEFT, CaptionAppearance.read(context).alignment)
@@ -97,7 +117,7 @@ class TvOverlayTest {
             remote.sendKeyDownUpSync(KeyEvent.KEYCODE_BUTTON_R1)
             scenario.onActivity { activity ->
                 val label = (activity.currentFocus as Button).text
-                assertTrue(label.contains(if (HdmiInput.current == null) "接收手机字幕" else "直采识别"))
+                assertEquals("HDMI 信号源", label.toString())
             }
         }
     }

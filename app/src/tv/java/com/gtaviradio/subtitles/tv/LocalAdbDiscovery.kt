@@ -23,7 +23,10 @@ internal object LocalAdbDiscovery {
         private val wirelessPorts = mutableSetOf<Int>()
         val wireless get() = wirelessPorts.isNotEmpty()
 
-        fun candidates() = listOfNotNull(tcpPort, DEFAULT_PORT).distinct().filterNot { it in wirelessPorts }
+        fun accepts(port: Int) = port in 1..65535 && port !in wirelessPorts
+
+        fun candidates(profilePort: Int? = null) =
+            listOfNotNull(tcpPort, DEFAULT_PORT, profilePort).distinct().filter(::accepts)
 
         fun accept(kind: Kind, port: Int, local: Boolean) {
             if (!local || port !in 1..65535) return

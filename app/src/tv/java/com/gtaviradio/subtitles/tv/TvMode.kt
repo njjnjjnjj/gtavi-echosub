@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 
 internal enum class TvMode(val label: String) {
     OFF("已关闭"),
-    LAN("局域网 UDP 字幕"),
     HDMI("HDMI 直采识别");
 
     companion object {
