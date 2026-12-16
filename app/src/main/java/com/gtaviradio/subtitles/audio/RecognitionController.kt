@@ -46,7 +46,16 @@ data class SubtitleUiState(
     val packId: String = "",
     val isRunning: Boolean = false,
     val activeDomainTag: String = "",
-    val hardwareSummaryBadge: String = ""
+    val hardwareSummaryBadge: String = "",
+    val bgPackId: String = "",
+    val bgStationName: String = "",
+    val bgTrackTitle: String = "",
+    val bgTrackN: Int = 0,
+    val bgZhText: String = "",
+    val bgSrcText: String = "",
+    val policeTrackN: Int = 0,
+    val policeZhText: String = "",
+    val policeSrcText: String = ""
 )
 
 interface CaptureStreamInput {
@@ -57,7 +66,9 @@ interface CaptureStreamInput {
 class RecognitionController(
     context: Context,
     private val captureInput: CaptureStreamInput? = null,
-    private val broadcastCoastSeconds: Double = 12.0
+    private val broadcastCoastSeconds: Double = 12.0,
+    private val enableDebugTelemetry: Boolean = true,
+    private val separatePoliceChannel: Boolean = false
 ) {
     private val engine = NativeEngine()
     private val captureManager = AudioCaptureManager(context.applicationContext)
@@ -112,6 +123,19 @@ class RecognitionController(
     private var lastWorkerThreads = 1
     private var lastCtxActive = false
     private var lastCtxSlot = 0
+    private var lastBgState = 0
+    private var lastBgLibIndex = 0
+    private var lastBgTrackN = 0
+    private var lastBgPosSec = 0.0
+    private var lastBgStampSec = 0.0
+    private var lastPolState = 0
+    private var lastPolTrackN = 0
+    private var lastPolPosSec = 0.0
+    private var lastPolStampSec = 0.0
+    private var heldPoliceText: Pair<String, String>? = null
+    private var heldPoliceTextUntilMs: Long = 0L
+    private var heldPoliceTextKey: String = ""
+    private var heldPoliceTextTrack: Int = 0
     private var monotonicLib = -1
     private var monotonicTrack = -1
     private var monotonicPos = 0.0
@@ -307,7 +331,7 @@ class RecognitionController(
 
         workerThread = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
-            val stepOut = DoubleArray(24)
+            val stepOut = DoubleArray(31)
             var nextStepMs = SystemClock.elapsedRealtime()
             var debugTick = 0
 
@@ -319,7 +343,7 @@ class RecognitionController(
                         val sess = sessionHandle
                         if (!running.get() || sess == 0L) return@read null
                         engine.nativeStep(sess, nowSec, stepOut)
-                        if (++debugTick % 2 == 0) engine.nativeDrainDebugReport(sess) else ""
+                        if (enableDebugTelemetry && ++debugTick % 2 == 0) engine.nativeDrainDebugReport(sess) else ""
                     }
                     if (report != null) {
                         val st = when (stepOut[0].toInt()) {
@@ -360,12 +384,37 @@ class RecognitionController(
                             lastWorkerThreads = stepOut[21].toInt()
                             lastCtxActive = stepOut[22] >= 0.5
                             lastCtxSlot = stepOut[23].toInt()
+                            val newBgState = stepOut[24].toInt()
+                            val newBgLib = stepOut[25].toInt()
+                            val newBgTrack = stepOut[26].toInt()
+                            val newBgPos = stepOut[27]
+                            val sameBg = newBgState == 2 && lastBgState == 2 &&
+                                newBgLib == lastBgLibIndex && newBgTrack == lastBgTrackN
+                            val bgPosChanged = kotlin.math.abs(newBgPos - lastBgPosSec) > 1e-4
+                            lastBgState = newBgState
+                            lastBgLibIndex = newBgLib
+                            lastBgTrackN = newBgTrack
+                            lastBgPosSec = newBgPos
+                            if (!sameBg || bgPosChanged) {
+                                lastBgStampSec = nowSec
+                            }
+                            val newPolState = stepOut[28].toInt()
+                            val newPolTrack = stepOut[29].toInt()
+                            val newPolPos = stepOut[30]
+                            val samePol = newPolState == 2 && lastPolState == 2 && newPolTrack == lastPolTrackN
+                            val polPosChanged = kotlin.math.abs(newPolPos - lastPolPosSec) > 1e-4
+                            lastPolState = newPolState
+                            lastPolTrackN = newPolTrack
+                            lastPolPosSec = newPolPos
+                            if (!samePol || polPosChanged) {
+                                lastPolStampSec = nowSec
+                            }
                             if (!sameLockedTrack || posChanged) {
                                 lastStampSec = nowSec
                             }
                         }
 
-                        if (debugTick % 2 == 0) {
+                        if (enableDebugTelemetry && debugTick % 2 == 0) {
                             publishDebugTelemetry(report)
                         }
                     }
@@ -373,8 +422,8 @@ class RecognitionController(
                     val s = currentSettings
                     val intervalMs = when {
                         policePack != null && s.enablePolice -> 250L
-                        s.sensitivityLevel.code == 2 -> 420L
-                        else -> 500L
+                        s.sensitivityLevel.code == 2 -> 380L
+                        else -> 460L
                     }
                     nextStepMs += intervalMs
                     if (nextStepMs <= nowMs) {
@@ -521,6 +570,15 @@ class RecognitionController(
         val domain: Int
         val effCh: Int
         val fakeSt: Boolean
+        val bgSt: Int
+        val bgLibIdx: Int
+        val bgTrkN: Int
+        val bgPosSec: Double
+        val bgStampSec: Double
+        val polSt: Int
+        val polTrkN: Int
+        val polPosSec: Double
+        val polStampSec: Double
 
         synchronized(stateLock) {
             st = lastEngineState
@@ -535,6 +593,15 @@ class RecognitionController(
             domain = lastActiveDomain
             effCh = lastEffChannels
             fakeSt = lastFakeStereo
+            bgSt = lastBgState
+            bgLibIdx = lastBgLibIndex
+            bgTrkN = lastBgTrackN
+            bgPosSec = lastBgPosSec
+            bgStampSec = lastBgStampSec
+            polSt = lastPolState
+            polTrkN = lastPolTrackN
+            polPosSec = lastPolPosSec
+            polStampSec = lastPolStampSec
         }
 
         val hwBadge = buildString {
@@ -548,9 +615,52 @@ class RecognitionController(
         val packNames = loadedPacks.joinToString(" + ") { it.name }
         val currentPackId = loadedPacks.getOrNull(libIdx)?.id ?: ""
         val nowMs = SystemClock.elapsedRealtime()
+        val nowSec = nowMs / 1000.0
+
+        var polTrack = 0
+        var polZh = ""
+        var polSrc = ""
+        if (settings.enablePolice && polSt == 2 && polTrkN > 0 && policeLibIndex >= 0) {
+            val polRepo = repos.getOrNull(policeLibIndex)
+            if (polRepo != null) {
+                val polInterp = polPosSec + (nowSec - polStampSec) + (settings.syncOffsetMs / 1000.0)
+                val polCues = polRepo.getTrackCues(polTrkN)
+                val polIdx = polRepo.findActiveCueIndex(polCues, polInterp)
+                val polCue = when {
+                    polIdx >= 0 && polInterp < polCues[polIdx].endSec + 1.5 -> polCues[polIdx]
+                    polCues.isNotEmpty() && polInterp < polCues.first().startSec -> polCues.first()
+                    polCues.isNotEmpty() && polInterp < polCues.last().endSec + 2.0 -> polCues.last()
+                    else -> null
+                }
+                if (polCue != null && (polCue.zhText.isNotBlank() || polCue.srcText.isNotBlank())) {
+                    polTrack = polTrkN
+                    polZh = polCue.zhText
+                    polSrc = polCue.srcText
+                    if (settings.policeMinHoldSec > 0f) {
+                        val key = "${polTrkN}_${polIdx}_${polZh}_${polSrc}"
+                        if (key != heldPoliceTextKey || nowMs >= heldPoliceTextUntilMs) {
+                            heldPoliceTextKey = key
+                            heldPoliceTextUntilMs = nowMs + (settings.policeMinHoldSec * 1000L).toLong()
+                        }
+                        heldPoliceText = polZh to polSrc
+                        heldPoliceTextTrack = polTrkN
+                    }
+                }
+            }
+        }
+        if (polZh.isBlank() && polSrc.isBlank() && settings.enablePolice && settings.policeMinHoldSec > 0f &&
+            heldPoliceText != null && nowMs < heldPoliceTextUntilMs) {
+            polTrack = heldPoliceTextTrack
+            polZh = heldPoliceText!!.first
+            polSrc = heldPoliceText!!.second
+        } else if (polZh.isBlank() && polSrc.isBlank()) {
+            heldPoliceText = null
+            heldPoliceTextUntilMs = 0L
+            heldPoliceTextKey = ""
+            heldPoliceTextTrack = 0
+        }
 
         if (st == EngineState.LOCKED && trackN > 0 && repo != null) {
-            val nowSec = nowMs / 1000.0
             var interpPos = posSec + (nowSec - stampSec) + (settings.syncOffsetMs / 1000.0)
             if (libIdx == monotonicLib && trackN == monotonicTrack) {
                 if (interpPos < monotonicPos && (monotonicPos - interpPos) < 1.5) {
@@ -577,6 +687,35 @@ class RecognitionController(
                 else -> track.title
             }
             val domainTag = if (domain == 1) "前景" else ""
+            var bgPack = ""
+            var bgStation = ""
+            var bgTitle = ""
+            var bgZh = ""
+            var bgSrc = ""
+            if (domain == 1 && bgSt == 2 && bgTrkN > 0) {
+                val bgRepo = repos.getOrNull(bgLibIdx)
+                val bgPackInfo = loadedPacks.getOrNull(bgLibIdx)
+                if (bgRepo != null && bgPackInfo != null && bgPackInfo.id != "police") {
+                    val bgInterp = bgPosSec + (nowSec - bgStampSec) + (settings.syncOffsetMs / 1000.0)
+                    val bgTrk = bgRepo.getTrack(bgTrkN)
+                    val bgCues = bgRepo.getTrackCues(bgTrkN)
+                    val bgIdx = bgRepo.findActiveCueIndex(bgCues, bgInterp)
+                    val bgCue = if (bgIdx >= 0 && bgInterp < bgCues[bgIdx].endSec) bgCues[bgIdx] else null
+                    if (bgCue != null && (bgCue.zhText.isNotBlank() || bgCue.srcText.isNotBlank())) {
+                        bgPack = bgPackInfo.id
+                        bgTitle = bgTrk?.title ?: ""
+                        bgStation = when {
+                            bgTrk == null -> ""
+                            bgTrk.stationZh.isNotEmpty() && bgTrk.stationEn.isNotEmpty() -> "${bgTrk.stationZh} · ${bgTrk.stationEn}"
+                            bgTrk.stationZh.isNotEmpty() -> bgTrk.stationZh
+                            bgTrk.stationEn.isNotEmpty() -> bgTrk.stationEn
+                            else -> bgTrk.title
+                        }
+                        bgZh = bgCue.zhText
+                        bgSrc = bgCue.srcText
+                    }
+                }
+            }
             val liveState = SubtitleUiState(
                 engineState = st,
                 statusMessage = station.ifEmpty { "已锁定" },
@@ -597,7 +736,16 @@ class RecognitionController(
                 packId = currentPackId,
                 isRunning = true,
                 activeDomainTag = domainTag,
-                hardwareSummaryBadge = hwBadge
+                hardwareSummaryBadge = hwBadge,
+                bgPackId = bgPack,
+                bgStationName = bgStation,
+                bgTrackTitle = bgTitle,
+                bgTrackN = if (bgPack.isNotEmpty()) bgTrkN else 0,
+                bgZhText = bgZh,
+                bgSrcText = bgSrc,
+                policeTrackN = polTrack,
+                policeZhText = polZh,
+                policeSrcText = polSrc
             )
 
             if (currentPackId == "police" && hasText && settings.policeMinHoldSec > 0f) {
@@ -620,19 +768,48 @@ class RecognitionController(
                     levelDb = levelDb,
                     matchMs = matchMs,
                     hardwareSummaryBadge = hwBadge,
-                    isRunning = true
+                    isRunning = true,
+                    policeTrackN = polTrack,
+                    policeZhText = polZh,
+                    policeSrcText = polSrc
                 )
             } else {
                 heldPoliceState = null
                 heldPoliceUntilMs = 0L
                 _uiState.value = liveState
             }
+        } else if (!separatePoliceChannel && (polZh.isNotBlank() || polSrc.isNotBlank())) {
+            _uiState.value = SubtitleUiState(
+                engineState = EngineState.LOCKED,
+                statusMessage = "警方电台",
+                stationName = "警方电台",
+                trackTitle = "",
+                libIndex = policeLibIndex.coerceAtLeast(0),
+                trackN = polTrack,
+                zhText = polZh,
+                srcText = polSrc,
+                levelDb = levelDb,
+                matchMs = matchMs,
+                votes = votes,
+                confidence = conf,
+                packName = packNames,
+                packId = "police",
+                isRunning = true,
+                activeDomainTag = "前景",
+                hardwareSummaryBadge = hwBadge,
+                policeTrackN = polTrack,
+                policeZhText = polZh,
+                policeSrcText = polSrc
+            )
         } else if (settings.policeMinHoldSec > 0f && heldPoliceState != null && nowMs < heldPoliceUntilMs) {
             _uiState.value = heldPoliceState!!.copy(
                 levelDb = levelDb,
                 matchMs = matchMs,
                 hardwareSummaryBadge = hwBadge,
-                isRunning = true
+                isRunning = true,
+                policeTrackN = polTrack,
+                policeZhText = polZh,
+                policeSrcText = polSrc
             )
         } else {
             heldPoliceState = null
@@ -658,7 +835,10 @@ class RecognitionController(
                 packId = "",
                 isRunning = true,
                 activeDomainTag = "",
-                hardwareSummaryBadge = hwBadge
+                hardwareSummaryBadge = hwBadge,
+                policeTrackN = polTrack,
+                policeZhText = polZh,
+                policeSrcText = polSrc
             )
         }
     }

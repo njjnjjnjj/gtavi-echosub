@@ -68,6 +68,9 @@ struct StepSnapshot {
     uint32_t bg_lib_index = 0;
     uint32_t bg_track_n = 0;
     double bg_pos_sec = 0.0;
+    int police_state = 0;
+    uint32_t police_track_n = 0;
+    double police_pos_sec = 0.0;
 };
 
 /**
@@ -129,7 +132,7 @@ private:
         ~WorkerPool();
 
         int thread_count() const noexcept { return static_cast<int>(threads_.size()); }
-        void run_parallel(const std::vector<std::function<void(int worker_id)>>& tasks);
+        void run_parallel(const std::vector<std::function<void(int worker_id)>>& tasks, int max_workers = 0);
 
     private:
         std::vector<std::thread> threads_;
@@ -139,6 +142,7 @@ private:
         const std::vector<std::function<void(int)>>* current_tasks_ = nullptr;
         std::atomic<size_t> next_task_{0};
         size_t active_workers_ = 0;
+        size_t max_active_workers_ = 0;
         uint64_t generation_ = 0;
         bool stop_ = false;
     };
@@ -167,6 +171,7 @@ private:
     MicArrayDsp mic_dsp_;
     BroadcastTracker bg_tracker_;
     BroadcastTracker fg_tracker_;
+    BroadcastTracker police_tracker_;
     PoliceMatcher police_matcher_;
     uint32_t police_lib_index_ = 0;
     std::atomic<bool> police_enabled_{false};

@@ -8,6 +8,7 @@
 
 #ifdef __ANDROID__
 #include <android/log.h>
+#include <sys/resource.h>
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "GameSubNative", __VA_ARGS__)
 #else
 #define LOGI(...) ((void)0)
@@ -105,15 +106,20 @@ RecognitionSession::WorkerPool::WorkerPool(int num_threads) {
     const int n = std::clamp(num_threads, 0, 4);
     for (int i = 0; i < n; ++i) {
         threads_.emplace_back([this, i]() {
+#ifdef __ANDROID__
+            setpriority(PRIO_PROCESS, 0, 10);
+#endif
             uint64_t seen_gen = 0;
             while (true) {
                 const std::vector<std::function<void(int)>>* tasks = nullptr;
+                bool participate = false;
                 {
                     std::unique_lock<std::mutex> lk(mu_);
                     cv_start_.wait(lk, [&]() { return stop_ || generation_ != seen_gen; });
                     if (stop_) return;
                     seen_gen = generation_;
-                    tasks = current_tasks_;
+                    participate = static_cast<size_t>(i) < max_active_workers_;
+                    tasks = participate ? current_tasks_ : nullptr;
                 }
                 if (tasks) {
                     while (true) {
@@ -122,7 +128,7 @@ RecognitionSession::WorkerPool::WorkerPool(int num_threads) {
                         (*tasks)[idx](i);
                     }
                 }
-                {
+                if (participate) {
                     std::lock_guard<std::mutex> lk(mu_);
                     if (--active_workers_ == 0) {
                         cv_done_.notify_all();
@@ -144,17 +150,22 @@ RecognitionSession::WorkerPool::~WorkerPool() {
     }
 }
 
-void RecognitionSession::WorkerPool::run_parallel(const std::vector<std::function<void(int worker_id)>>& tasks) {
+void RecognitionSession::WorkerPool::run_parallel(
+    const std::vector<std::function<void(int worker_id)>>& tasks, int max_workers) {
     if (tasks.empty()) return;
     if (threads_.empty() || tasks.size() == 1) {
         for (const auto& fn : tasks) fn(-1);
         return;
     }
+    const size_t limit = (max_workers > 0)
+        ? std::min(threads_.size(), static_cast<size_t>(max_workers))
+        : threads_.size();
     {
         std::lock_guard<std::mutex> lk(mu_);
         current_tasks_ = &tasks;
         next_task_.store(0, std::memory_order_relaxed);
-        active_workers_ = threads_.size();
+        max_active_workers_ = limit;
+        active_workers_ = limit;
         ++generation_;
     }
     cv_start_.notify_all();
@@ -204,6 +215,10 @@ RecognitionSession::RecognitionSession(
     fg_tracker_cfg_.confirm = 2;
     bg_tracker_.set_config(bg_tracker_cfg_);
     fg_tracker_.set_config(fg_tracker_cfg_);
+    TrackerConfig pol_tracker_cfg = fg_tracker_cfg_;
+    pol_tracker_cfg.confirm = 1;
+    pol_tracker_cfg.coast = 2.5;
+    police_tracker_.set_config(pol_tracker_cfg);
 
     const int n_pool = pool_.thread_count();
     worker_ctxs_.reserve(static_cast<size_t>(n_pool));
@@ -231,6 +246,10 @@ void RecognitionSession::configure(double silence_db, int min_votes, double marg
     fg_tracker_cfg_.silence_db = silence_db;
     bg_tracker_.set_config(bg_tracker_cfg_);
     fg_tracker_.set_config(fg_tracker_cfg_);
+    TrackerConfig pol_tracker_cfg = fg_tracker_cfg_;
+    pol_tracker_cfg.confirm = 1;
+    pol_tracker_cfg.coast = 2.5;
+    police_tracker_.set_config(pol_tracker_cfg);
     match_cfg_.min_votes = std::max(3, min_votes);
     match_cfg_.margin = std::max(1.05, margin);
     mic_dsp_.set_mic_gain(mic_gain);
@@ -251,6 +270,7 @@ void RecognitionSession::reset() {
     mic_dsp_.reset();
     bg_tracker_.reset();
     fg_tracker_.reset();
+    police_tracker_.reset();
     conversation_.reset();
     main_ctx_.denoiser.reset();
     for (auto& wc : worker_ctxs_) wc->denoiser.reset();
@@ -461,7 +481,7 @@ StepSnapshot RecognitionSession::step(double now_sec) {
     double exp_fg_pos = 0.0;
     const bool has_fg_exp = fg_tracker_.has_expected(now_sec, exp_fg_lib, exp_fg_track, exp_fg_pos);
 
-    EvidenceResult bg_ev, fg_ev;
+    EvidenceResult bg_ev, fg_ev, pol_ev;
     MatchResult pol_res;
     MatchResult ctx_res;
     std::vector<uint32_t> ctx_possible;
@@ -560,16 +580,16 @@ StepSnapshot RecognitionSession::step(double now_sec) {
         if (sensitivity_ == SensitivityMode::STANDARD) {
             for (auto& fn : stage0_tasks) fn(-1);
         } else {
-            pool_.run_parallel(stage0_tasks);
+            pool_.run_parallel(stage0_tasks, extreme ? 0 : 1);
         }
 
         if (ctx_res.valid && !fg_ev.discovery.valid) {
             fg_ev.discovery = ctx_res;
         }
         if (pol_res.valid) {
-            pol_res.matched_hashes = std::max<uint32_t>(12u, pol_res.matched_hashes);
+            pol_res.matched_hashes = std::max<uint32_t>(16u, pol_res.matched_hashes);
             pol_res.runner_up = 0;
-            fg_ev.discovery = pol_res;
+            pol_ev.discovery = pol_res;
             hit_view_idx = pol_hit_view;
         }
 
@@ -664,8 +684,8 @@ StepSnapshot RecognitionSession::step(double now_sec) {
                 });
             }
 
-            // Pass D: Combined whitening + Speech bandpass backup (when throttle == 0)
-            if (throttle_level_ == 0) {
+            // Pass D: Combined whitening + Speech bandpass backup (when throttle == 0 and multi-view or extreme)
+            if (throttle_level_ == 0 && (extreme || raw_views_.size() > 1)) {
                 rescue_tasks.push_back([&](int wid) {
                     const int slot = slot_idx.fetch_add(1, std::memory_order_relaxed);
                     WorkerContext& wctx = get_ctx(wid);
@@ -688,7 +708,7 @@ StepSnapshot RecognitionSession::step(double now_sec) {
                 });
             }
 
-            pool_.run_parallel(rescue_tasks);
+            pool_.run_parallel(rescue_tasks, extreme ? 0 : 1);
 
             const int used_slots = slot_idx.load(std::memory_order_relaxed);
             for (int i = 0; i < used_slots; ++i) {
@@ -769,6 +789,11 @@ StepSnapshot RecognitionSession::step(double now_sec) {
     const uint32_t fg_dur_t = fg_ev.discovery.valid ? fg_ev.discovery.track_n : fg_ev.continuation.track_n;
     const Timeline& fg_line = fg_tracker_.update(fg_ev, now_sec, silent, track_duration_of(fg_dur_lib, fg_dur_t));
 
+    const uint32_t pol_dur_t = pol_ev.discovery.valid ? pol_ev.discovery.track_n : pol_ev.continuation.track_n;
+    const Timeline& pol_line = police_tracker_.update(
+        pol_ev, now_sec, silent,
+        pol_dur_t > 0 ? track_duration_of(police_lib_index_, pol_dur_t) : 0.0);
+
     // Active display domain: Foreground (NPC/Police) takes display priority whenever LOCKED
     const bool use_fg = (fg_line.state == TrackerState::LOCKED) ||
                         (bg_line.state != TrackerState::LOCKED && fg_line.state != TrackerState::SEARCHING);
@@ -829,6 +854,12 @@ StepSnapshot RecognitionSession::step(double now_sec) {
         push_log(msg);
     }
 
+    if (pol_line.state == TrackerState::LOCKED && pol_line.track_n > 0 &&
+        (pol_line.track_n != last_snap_.police_track_n || static_cast<int>(pol_line.state) != last_snap_.police_state)) {
+        LOGI("LOCKED police trk=%u pos=%.2fs via=%s",
+             pol_line.track_n, pol_line.pos, stage_label(pol_line.match.match_stage));
+    }
+
     LOGI("step views=%zu db=%.1f snr=%.1f thr=%d active=%s st=%d lib=%u trk=%u pos=%.2f stage=%s ms=%.1f",
          raw_views_.size(), raw_db, sig_stats.voice_snr_db, throttle_level_,
          use_fg ? "FG" : "BG", static_cast<int>(active.state),
@@ -867,6 +898,9 @@ StepSnapshot RecognitionSession::step(double now_sec) {
     snap.bg_lib_index = bg_line.lib_index;
     snap.bg_track_n = bg_line.track_n;
     snap.bg_pos_sec = bg_line.pos;
+    snap.police_state = static_cast<int>(pol_line.state);
+    snap.police_track_n = pol_line.track_n;
+    snap.police_pos_sec = pol_line.pos;
     last_snap_ = snap;
     return snap;
 }
