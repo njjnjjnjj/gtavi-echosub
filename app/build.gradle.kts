@@ -90,6 +90,7 @@ android {
 }
 
 dependencies {
+    add("tvImplementation", "androidx.core:core-splashscreen:1.0.1")
     add("tvImplementation", "dev.mobile:dadb:1.2.9") {
         exclude(group = "org.graalvm.buildtools", module = "junit-platform-native")
     }

@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.SharedPreferences
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
@@ -12,11 +13,14 @@ import android.graphics.drawable.GradientDrawable
 import android.view.KeyEvent
 import android.os.Build
 import android.os.Bundle
+import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -30,6 +34,8 @@ import com.gtaviradio.subtitles.tv.TvAccessibilityService.Status
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.doOnPreDraw
 import com.gtaviradio.subtitles.R
 
 class TvSubtitleActivity : ComponentActivity() {
@@ -64,10 +70,63 @@ class TvSubtitleActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val started = SystemClock.uptimeMillis()
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        fun trace(event: String) {
+            val now = SystemClock.uptimeMillis()
+            Log.i("EchoSubLaunch", "$event activityMs=${now - started} processMs=${now - Process.getStartUptimeMillis()}")
+        }
+        val debug = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+        trace("create sdk=${Build.VERSION.SDK_INT} debug=$debug restored=${savedInstanceState != null}")
         pendingMode = savedInstanceState?.getString("pending_mode")?.let { name ->
             TvMode.values().firstOrNull { it.name == name }
         }
+        val host = FrameLayout(this)
+        setContentView(host)
+        if (savedInstanceState != null) {
+            showSettings(host, savedInstanceState.getInt("page"))
+            host.doOnPreDraw { trace("restored_settings_pre_draw") }
+            return
+        }
+
+        var exitReceived = false
+        splash.setOnExitAnimationListener { provider ->
+            exitReceived = true
+            try {
+                // AndroidX 1.0.1 asserts a non-null icon on API 31+, even for an empty splash.
+                val icon = if (Build.VERSION.SDK_INT >= 31) {
+                    (provider.view as? android.window.SplashScreenView)?.iconView
+                } else provider.iconView
+                val details = if (icon == null) "icon=absent" else
+                    "icon=present size=${icon.width}x${icon.height} shown=${icon.isShown} " +
+                        "visibility=${icon.visibility} alpha=${icon.alpha} " +
+                        "drawable=${(icon as? ImageView)?.drawable?.javaClass?.simpleName}"
+                trace("splash_exit $details")
+            } finally {
+                provider.remove()
+            }
+        }
+        // Never block the app frame waiting for a launcher to transfer a splash view.
+        val brand = EchoSubIntro(this) {
+            trace("intro_finished exitReceived=$exitReceived")
+            reportFullyDrawn()
+        }
+        host.addView(brand, FrameLayout.LayoutParams(-1, -1))
+        brand.doOnPreDraw {
+            trace("app_icon_pre_draw")
+            host.postOnAnimation {
+                if (isFinishing || isDestroyed) return@postOnAnimation
+                showSettings(host, 0)
+                brand.doOnPreDraw {
+                    trace("settings_pre_draw exitReceived=$exitReceived")
+                    brand.reveal()
+                }
+            }
+        }
+    }
+
+    private fun showSettings(host: FrameLayout, initialPage: Int) {
         window.statusBarColor = 0xff603d65.toInt()
         window.navigationBarColor = 0xff372441.toInt()
         val root = column().apply {
@@ -227,9 +286,9 @@ class TvSubtitleActivity : ComponentActivity() {
             firstRows[i].nextFocusUpId = View.generateViewId().also { tab.id = it }
         }
         switchPage = { select(it, true) }
-        setContentView(root)
+        host.addView(root, 0, FrameLayout.LayoutParams(-1, -1))
         updateStatus()
-        select(savedInstanceState?.getInt("page") ?: 0, true)
+        select(initialPage, true)
         lifecycleScope.launch {
             TvAccessibilityService.status.collect {
                 if (!authorizing) message = ""
@@ -239,6 +298,7 @@ class TvSubtitleActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!::switchPage.isInitialized) return super.dispatchKeyEvent(event)
         val page = when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_PAGE_UP -> 0
             KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_PAGE_DOWN -> 1
@@ -395,6 +455,7 @@ class TvSubtitleActivity : ComponentActivity() {
     }
 
     private fun updateStatus() {
+        if (!::preview.isInitialized) return
         val canWrite = TvAccessibilityAccess.canWrite(this)
         permission.visibility = if (canWrite && TvAccessibilityService.status.value != Status.DISCONNECTED)
             View.GONE else View.VISIBLE

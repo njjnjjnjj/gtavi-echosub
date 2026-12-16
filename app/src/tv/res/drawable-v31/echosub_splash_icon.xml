@@ -1,5 +1,0 @@
-<!-- Center the complete 16:9 artwork inside the circular system splash mask. -->
-<inset xmlns:android="http://schemas.android.com/apk/res/android"
-    android:drawable="@drawable/echosub_lockup"
-    android:insetLeft="15%" android:insetRight="15%"
-    android:insetTop="30.3125%" android:insetBottom="30.3125%" />
