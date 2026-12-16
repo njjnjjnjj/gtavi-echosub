@@ -37,6 +37,18 @@ android {
         }
     }
 
+    signingConfigs {
+        create("echosub") {
+            val ks = file("echosub-debug.jks")
+            if (ks.isFile) {
+                storeFile = ks
+                storePassword = "echosub123"
+                keyAlias = "echosub"
+                keyPassword = "echosub123"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -45,10 +57,13 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            val ks = file("echosub-debug.jks")
+            signingConfig = if (ks.isFile) signingConfigs.getByName("echosub") else signingConfigs.getByName("debug")
         }
         debug {
             isMinifyEnabled = false
+            val ks = file("echosub-debug.jks")
+            if (ks.isFile) signingConfig = signingConfigs.getByName("echosub")
         }
     }
 
@@ -68,7 +83,36 @@ android {
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            version = "4.0.2"
+            val sdkDir = listOfNotNull(
+                run {
+                    val propsFile = rootProject.file("local.properties")
+                    if (propsFile.isFile) {
+                        propsFile.readLines()
+                            .firstOrNull { it.startsWith("sdk.dir=") }
+                            ?.substringAfter("sdk.dir=")
+                            ?.replace("\\:", ":")
+                            ?.replace("\\\\", "\\")
+                    } else null
+                },
+                System.getenv("ANDROID_HOME"),
+                System.getenv("ANDROID_SDK_ROOT")
+            ).map(::file).firstOrNull { it.isDirectory }
+            val minCmake = listOf(3, 22, 1)
+            val availableCmake = sdkDir?.resolve("cmake")?.listFiles()
+                ?.filter { it.isDirectory && it.resolve("bin").isDirectory }
+                ?.mapNotNull { dir ->
+                    val parts = dir.name.split('.').mapNotNull { it.toIntOrNull() }
+                    if (parts.size >= 3) dir.name to parts.take(3) else null
+                }
+                ?.filter { (_, v) ->
+                    v[0] > minCmake[0] ||
+                        (v[0] == minCmake[0] && (v[1] > minCmake[1] || (v[1] == minCmake[1] && v[2] >= minCmake[2])))
+                }
+                ?.maxWithOrNull(compareBy({ it.second[0] }, { it.second[1] }, { it.second[2] }))
+                ?.first
+            if (availableCmake != null) {
+                version = availableCmake
+            }
         }
     }
     androidResources {
