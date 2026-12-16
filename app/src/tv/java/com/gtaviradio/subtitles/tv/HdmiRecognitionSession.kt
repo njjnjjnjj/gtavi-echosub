@@ -5,6 +5,7 @@ import android.util.Log
 import com.gtaviradio.subtitles.audio.EngineState
 import com.gtaviradio.subtitles.audio.RecognitionController
 import com.gtaviradio.subtitles.data.ResourcePackManager
+import com.gtaviradio.subtitles.data.SensitivityLevel
 import com.gtaviradio.subtitles.data.SubtitleSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -17,18 +18,25 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 internal class HdmiRecognitionSession(private val context: Context, private val input: HdmiInput) {
-    suspend fun run(homeVisible: StateFlow<Boolean>, status: (String) -> Unit, render: (TvCaption) -> Unit) {
+    suspend fun run(
+        homeVisible: StateFlow<Boolean>,
+        status: (String) -> Unit,
+        onAlert: (Boolean) -> Unit,
+        render: (TvCaption, TvCaption) -> Unit
+    ) {
         input.observeSelection(context).combine(homeVisible) { selected, visible ->
             when {
-                visible -> "返回首页，识别暂停"
-                !selected -> "等待切换到 ${input.label}"
-                else -> ""
+                visible -> 1 to "返回首页，识别暂停"
+                !selected -> 2 to "等待切换到 ${input.label}"
+                else -> 0 to ""
             }
-        }.distinctUntilChanged().collectLatest { waiting ->
-            if (waiting.isNotEmpty()) {
+        }.distinctUntilChanged().collectLatest { (code, waiting) ->
+            if (code != 0) {
+                onAlert(code == 2)
                 status(waiting)
                 return@collectLatest
             }
+            onAlert(false)
             if (HdmiInput.profile?.port == 3) {
                 status("等待后台窗口就绪")
                 delay(5_000)
@@ -37,8 +45,14 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
         }
     }
 
-    private suspend fun recognize(status: (String) -> Unit, render: (TvCaption) -> Unit) {
-        val controller = RecognitionController(context, HdmiAudioCapture(context, input), broadcastCoastSeconds = 3.0)
+    private suspend fun recognize(status: (String) -> Unit, render: (TvCaption, TvCaption) -> Unit) {
+        val controller = RecognitionController(
+            context,
+            HdmiAudioCapture(context, input),
+            broadcastCoastSeconds = 3.0,
+            enableDebugTelemetry = false,
+            separatePoliceChannel = true
+        )
         try {
             status("正在加载指纹库")
             withContext(Dispatchers.IO) {
@@ -51,9 +65,12 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
                 controller.loadPacks(packs)
                 val loaded = controller.uiState.value
                 check(loaded.engineState != EngineState.ERROR) { loaded.statusMessage }
-                controller.updateSettings(SubtitleSettings(micGain = 1f,
+                controller.updateSettings(SubtitleSettings(
+                    micGain = 1f,
                     syncOffsetMs = -CaptionAppearance.read(context).offsetMs,
-                    enablePolice = packs.any { it.id == "police" }))
+                    enablePolice = packs.any { it.id == "police" },
+                    sensitivityLevel = SensitivityLevel.EXTREME
+                ))
             }
             controller.start()
             var lastState = ""
@@ -69,17 +86,41 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
                     nextLog = now + 10000
                     lastState = summary
                 }
-                if (locked) {
+                val appearance = CaptionAppearance.read(context)
+                val main = if (locked) {
                     val station = state.stationName.takeUnless { it == state.trackTitle }.orEmpty()
-                    TvCaption.of(state.zhText, state.srcText).tagged(state.packId, station)
+                    val primary = TvCaption.of(state.zhText, state.srcText).tagged(state.packId, station)
+                    val hasBg = state.packId != "police" && state.bgPackId.isNotEmpty() &&
+                        (state.bgZhText.isNotBlank() || state.bgSrcText.isNotBlank())
+                    if (!hasBg) {
+                        primary
+                    } else {
+                        val bgStation = state.bgStationName.takeUnless { it == state.bgTrackTitle }.orEmpty()
+                        val bg = TvCaption.of(state.bgZhText, state.bgSrcText).tagged(state.bgPackId, bgStation)
+                        val radioFirst = appearance.multiGroupPriority == CaptionAppearance.MultiGroupPriority.RADIO_FIRST
+                        val first = if (radioFirst) bg else primary
+                        val second = if (radioFirst) primary else bg
+                        if (appearance.multiGroupMode == CaptionAppearance.MultiGroupMode.STACKED &&
+                            first.text.isNotBlank() && second.text.isNotBlank()) {
+                            first.copy(secondary = second)
+                        } else if (first.text.isNotBlank()) {
+                            first
+                        } else {
+                            second
+                        }
+                    }
                 } else TvCaption("")
-            }.distinctUntilChanged().collect {
-                render(it)
-                if (it.text.isNotBlank()) Log.d(TAG, "Caption displayed, title=${it.title} bilingual=${it.source.isNotBlank()}")
+                val police = if (state.isRunning && (state.policeZhText.isNotBlank() || state.policeSrcText.isNotBlank())) {
+                    TvCaption.of(state.policeZhText, state.policeSrcText).tagged("police", "")
+                } else TvCaption("")
+                main to police
+            }.distinctUntilChanged().collect { (main, police) ->
+                render(main, police)
+                if (main.text.isNotBlank()) Log.d(TAG, "Caption displayed, title=${main.title} bilingual=${main.source.isNotBlank()}")
             }
         } finally {
             try {
-                render(TvCaption(""))
+                render(TvCaption(""), TvCaption(""))
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
                     controller.release()

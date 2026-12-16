@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
@@ -20,8 +21,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 
 class TvSubtitleService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -70,18 +72,45 @@ class TvSubtitleService : Service() {
             .remove(KEY_ERROR).apply()
         worker = scope.launch {
             previous?.join()
+            indicatorEnabled.value = isIndicatorEnabled(prefs)
+            val indicatorJob = launch {
+                homeVisible.combine(indicatorEnabled) { visible, enabled ->
+                    !visible && enabled
+                }.collect { show ->
+                    if (show) renderer.showIndicator() else renderer.hideIndicator()
+                }
+            }
             try {
-                HdmiRecognitionSession(applicationContext, input).run(homeVisible, { detail ->
-                    Log.i(TAG, "${input.label} $detail")
-                    prefs.edit().putString(KEY_HDMI, "${input.label} · $detail").apply()
-                }) { renderer.show(it) }
+                HdmiRecognitionSession(applicationContext, input).run(
+                    homeVisible = homeVisible,
+                    status = { detail ->
+                        Log.i(TAG, "${input.label} $detail")
+                        prefs.edit().putString(KEY_HDMI, "${input.label} · $detail").apply()
+                    },
+                    onAlert = { alert ->
+                        if (alert) {
+                            renderer.setIndicatorState(CaptionRenderer.IndicatorState.ALERT)
+                        } else {
+                            renderer.setIndicatorState(CaptionRenderer.IndicatorState.LISTENING)
+                        }
+                    }
+                ) { main, police ->
+                    val locked = main.text.isNotBlank() || police.text.isNotBlank()
+                    renderer.setIndicatorState(
+                        if (locked) CaptionRenderer.IndicatorState.LOCKED
+                        else CaptionRenderer.IndicatorState.LISTENING
+                    )
+                    renderer.show(main)
+                    renderer.showPolice(police)
+                }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (failure: Exception) {
                 Log.e(TAG, "Subtitle source failed: ${mode.name}", failure)
                 fail("字幕服务已停止：${failure.message ?: failure.javaClass.simpleName}")
             } finally {
-                renderer.clear()
+                indicatorJob.cancel()
+                renderer.clearAll()
             }
         }
         return START_NOT_STICKY
@@ -121,7 +150,15 @@ class TvSubtitleService : Service() {
 
     companion object {
         internal val homeVisible = MutableStateFlow(false)
+        private val indicatorEnabled = MutableStateFlow(true)
         const val KEY_HDMI = "hdmi_status"
+        const val KEY_ES_INDICATOR = "es_indicator_enabled"
+        fun isIndicatorEnabled(prefs: SharedPreferences): Boolean = prefs.getBoolean(KEY_ES_INDICATOR, true)
+        fun toggleIndicator(prefs: SharedPreferences) {
+            val next = !isIndicatorEnabled(prefs)
+            prefs.edit().putBoolean(KEY_ES_INDICATOR, next).apply()
+            indicatorEnabled.value = next
+        }
         var running = false
             private set
         const val ACTION_START = "com.gtaviradio.subtitles.tv.START"
