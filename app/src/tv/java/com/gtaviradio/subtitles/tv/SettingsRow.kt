@@ -91,6 +91,6 @@ internal class SettingsRow(
             canvas.drawLine(edge, y + textSize * .34f, x, y, ink)
         }
         if (adjust != null) arrow(end - textSize * 1.65f, -1)
-        arrow(end, 1)
+        if (hasOnClickListeners()) arrow(end, 1)
     }
 }

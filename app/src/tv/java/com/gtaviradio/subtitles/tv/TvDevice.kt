@@ -30,8 +30,10 @@ internal data class TvDevice(
         prefs(context).edit().putInt(profileKey, port).apply()
     }
 
-    fun info(context: Context) = "$summary\n制造商  $manufacturer\n设备代号  $device\n" +
-        "系统构建  ${Build.DISPLAY}\n机型预设端口  ${presetPort ?: "暂无"}\n本机已验证 ADB 端口  ${verifiedPort(context) ?: "暂无"}"
+    val info get() = "$summary\n制造商  $manufacturer\n设备代号  $device\n" +
+        "系统构建  ${Build.DISPLAY}"
+
+    fun adbInfo(context: Context) = "$summary\n\n机型预设端口  ${presetPort ?: "暂无"}\n本机已验证 ADB 端口  ${verifiedPort(context) ?: "暂无"}"
 
     companion object {
         val current by lazy {

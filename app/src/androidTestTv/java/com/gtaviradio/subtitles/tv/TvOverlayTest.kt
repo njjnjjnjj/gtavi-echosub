@@ -119,6 +119,26 @@ class TvOverlayTest {
                 val label = (activity.currentFocus as Button).text
                 assertEquals("HDMI 信号源", label.toString())
             }
+            fun press(code: Int) = remote.sendKeyDownUpSync(code)
+            fun focused(label: String) = scenario.onActivity { activity ->
+                assertEquals(label, (activity.currentFocus as Button).text.toString())
+            }
+            repeat(3) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
+            focused("授权管理")
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            press(KeyEvent.KEYCODE_BACK)
+            focused("授权管理")
+            press(KeyEvent.KEYCODE_BUTTON_R1)
+            focused("系统信息")
+            repeat(2) { press(KeyEvent.KEYCODE_DPAD_DOWN) }
+            focused("恢复字幕默认设置")
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            focused("取消")
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            focused("确认恢复")
+            press(KeyEvent.KEYCODE_BACK)
+            focused("恢复字幕默认设置")
+            assertEquals(8, CaptionAppearance.read(context).bottomMarginDp)
         }
     }
 }
