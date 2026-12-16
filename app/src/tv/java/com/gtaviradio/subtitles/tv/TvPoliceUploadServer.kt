@@ -1,7 +1,9 @@
 package com.gtaviradio.subtitles.tv
 
 import android.content.Context
+import android.os.Build
 import android.os.Environment
+import android.os.storage.StorageManager
 import com.gtaviradio.subtitles.data.ImportProgress
 import com.gtaviradio.subtitles.data.PolicePackImporter
 import kotlinx.coroutines.CoroutineScope
@@ -166,9 +168,18 @@ internal class TvPoliceUploadServer(
             null
         }.getOrNull()
 
-        fun findUsbPolicePack(): File? {
+        fun findUsbPolicePack(context: Context): File? {
             val roots = linkedSetOf<File>()
-            roots.add(Environment.getExternalStorageDirectory())
+            runCatching {
+                val sm = context.getSystemService(StorageManager::class.java)
+                sm?.storageVolumes?.forEach { vol ->
+                    if (Build.VERSION.SDK_INT >= 30) {
+                        vol.directory?.let { roots.add(it) }
+                    } else {
+                        vol.uuid?.let { uuid -> roots.add(File("/storage/$uuid")) }
+                    }
+                }
+            }
             File("/storage").listFiles()?.forEach { child ->
                 if (child.isDirectory && child.name != "self" && child.name != "emulated") {
                     roots.add(child)
@@ -177,16 +188,24 @@ internal class TvPoliceUploadServer(
             File("/mnt/media_rw").listFiles()?.forEach { child ->
                 if (child.isDirectory) roots.add(child)
             }
+            roots.add(Environment.getExternalStorageDirectory())
+
+            // Direct root check first (fast path, also works if directory listing is restricted).
+            for (root in roots) {
+                val direct = File(root, "police_pack.zip")
+                if (direct.isFile && direct.canRead()) return direct
+            }
+
             val queue = ArrayDeque<Pair<File, Int>>()
             roots.filter { it.exists() && it.canRead() }.forEach { queue.add(it to 0) }
             while (queue.isNotEmpty()) {
                 val (dir, depth) = queue.removeFirst()
                 val files = dir.listFiles() ?: continue
                 for (f in files) {
-                    if (f.isFile && f.name.equals("police_pack.zip", ignoreCase = true)) {
+                    if (f.isFile && f.name.equals("police_pack.zip", ignoreCase = true) && f.canRead()) {
                         return f
                     }
-                    if (f.isDirectory && depth < 2 && !f.name.startsWith(".")) {
+                    if (f.isDirectory && depth < 2 && !f.name.startsWith(".") && !f.name.startsWith("$")) {
                         queue.add(f to (depth + 1))
                     }
                 }

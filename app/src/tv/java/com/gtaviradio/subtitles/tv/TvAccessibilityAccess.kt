@@ -63,6 +63,10 @@ internal object TvAccessibilityAccess {
             if (android.os.Build.VERSION.SDK_INT >= 33) {
                 adb.shell("pm grant --user $userId ${context.packageName} android.permission.POST_NOTIFICATIONS")
             }
+            adb.shell("pm grant --user $userId ${context.packageName} ${Manifest.permission.READ_EXTERNAL_STORAGE}")
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                adb.shell("appops set --user $userId ${context.packageName} MANAGE_EXTERNAL_STORAGE allow")
+            }
             val result = adb.shell("pm grant --user $userId ${context.packageName} $PERMISSION")
             if (result.exitCode == 0 && canWrite(context)) {
                 return@withContext true
