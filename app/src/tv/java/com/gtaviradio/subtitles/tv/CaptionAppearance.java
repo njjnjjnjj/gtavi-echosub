@@ -24,9 +24,38 @@ final class CaptionAppearance {
         Alignment(String label) { this.label = label; }
     }
 
+    enum LayoutPosition {
+        BOTTOM("底部"), BELOW_COMPASS("罗盘下方");
+
+        final String label;
+        LayoutPosition(String label) { this.label = label; }
+    }
+
+    enum MultiGroupMode {
+        SINGLE("仅显示一组"), STACKED("同时显示多组");
+
+        final String label;
+        MultiGroupMode(String label) { this.label = label; }
+    }
+
+    enum MultiGroupPriority {
+        NPC_FIRST("对话优先"), RADIO_FIRST("电台优先");
+
+        final String label;
+        MultiGroupPriority(String label) { this.label = label; }
+    }
+
     enum Option {
         TEXT_COLOR("text_color", 0, "白色 黄色 青色 绿色 粉色 黑色",
                 0xffffffff, 0xffffdf69, 0xff88eaff, 0xff91f5b0, 0xffffabc9, 0xff101010),
+        RADIO_COLOR("radio_text_color", 0, "跟随通用 白色 黄色 青色 绿色 粉色 浅蓝 黑色",
+                0, 0xffffffff, 0xffffdf69, 0xff88eaff, 0xff91f5b0, 0xffffabc9, 0xff79c9ff, 0xff101010),
+        MUSIC_COLOR("music_text_color", 0, "跟随通用 白色 黄色 青色 绿色 粉色 浅蓝 黑色",
+                0, 0xffffffff, 0xffffdf69, 0xff88eaff, 0xff91f5b0, 0xffffabc9, 0xff79c9ff, 0xff101010),
+        NPC_COLOR("npc_text_color", 0, "跟随通用 白色 黄色 青色 绿色 粉色 浅蓝 黑色",
+                0, 0xffffffff, 0xffffdf69, 0xff88eaff, 0xff91f5b0, 0xffffabc9, 0xff79c9ff, 0xff101010),
+        POLICE_COLOR("police_text_color", 0, "跟随通用 白色 黄色 青色 绿色 粉色 浅蓝 黑色",
+                0, 0xffffffff, 0xffffdf69, 0xff88eaff, 0xff91f5b0, 0xffffabc9, 0xff79c9ff, 0xff101010),
         OUTLINE("outline", 2, "关闭 细 标准 粗", 0, 60, 115, 180),
         SHADOW("shadow", 2, "关闭 轻 标准 强", 0, 1, 2, 3),
         GAP("line_gap", 1, "紧凑 标准 宽 松散", 0, 2, 6, 12),
@@ -62,6 +91,15 @@ final class CaptionAppearance {
         return option.values[indices[option.ordinal()]];
     }
 
+    int textColorForPack(String pack) {
+        int override = 0;
+        if ("radio".equals(pack)) override = value(Option.RADIO_COLOR);
+        else if ("music".equals(pack)) override = value(Option.MUSIC_COLOR);
+        else if ("npc".equals(pack)) override = value(Option.NPC_COLOR);
+        else if ("police".equals(pack)) override = value(Option.POLICE_COLOR);
+        return override != 0 ? override : value(Option.TEXT_COLOR);
+    }
+
     String label(Option option) {
         return option.labels[indices[option.ordinal()]];
     }
@@ -72,29 +110,65 @@ final class CaptionAppearance {
         prefs.edit().putInt(option.key, option.values[next]).apply();
     }
 
+    static final int DEFAULT_BOTTOM_MARGIN_DP = 16;
+    static final int DEFAULT_TOP_MARGIN_DP = 56;
+    static final int DEFAULT_CAPTION_MODE = 1; // CaptionMode.CHINESE
+
     final Alignment alignment;
+    final LayoutPosition layout;
+    final MultiGroupMode multiGroupMode;
+    final MultiGroupPriority multiGroupPriority;
     final CaptionMode mode;
     final Size size;
     final int bottomMarginDp;
+    final int topMarginDp;
     final int offsetMs;
 
-    private CaptionAppearance(SharedPreferences prefs, CaptionMode mode, Size size, int bottomMarginDp, int offsetMs, Alignment alignment) {
+    int activeMarginDp() {
+        return layout == LayoutPosition.BELOW_COMPASS ? topMarginDp : bottomMarginDp;
+    }
+
+    private CaptionAppearance(
+            SharedPreferences prefs,
+            CaptionMode mode,
+            Size size,
+            int bottomMarginDp,
+            int topMarginDp,
+            int offsetMs,
+            Alignment alignment,
+            LayoutPosition layout,
+            MultiGroupMode multiGroupMode,
+            MultiGroupPriority multiGroupPriority) {
         for (Option option : Option.values()) indices[option.ordinal()] = option.index(prefs);
         this.alignment = alignment;
+        this.layout = layout;
+        this.multiGroupMode = multiGroupMode;
+        this.multiGroupPriority = multiGroupPriority;
         this.mode = mode;
         this.size = size;
         this.bottomMarginDp = bottomMarginDp;
+        this.topMarginDp = topMarginDp;
         this.offsetMs = offsetMs;
     }
 
     static CaptionAppearance read(Context context) {
         SharedPreferences prefs = preferences(context);
         int index = Math.max(0, Math.min(Size.values().length - 1, prefs.getInt("size", Size.MEDIUM.ordinal())));
-        int mode = Math.floorMod(prefs.getInt("caption_mode", 0), CaptionMode.values().length);
-        return new CaptionAppearance(prefs, CaptionMode.values()[mode], Size.values()[index],
-                Math.max(0, Math.min(160, prefs.getInt("bottom_margin_dp", 0))),
+        int mode = Math.floorMod(prefs.getInt("caption_mode", DEFAULT_CAPTION_MODE), CaptionMode.values().length);
+        int layout = Math.floorMod(prefs.getInt("layout_position", 0), LayoutPosition.values().length);
+        int multiMode = Math.floorMod(prefs.getInt("multi_group_mode", 0), MultiGroupMode.values().length);
+        int multiPriority = Math.floorMod(prefs.getInt("multi_group_priority", 0), MultiGroupPriority.values().length);
+        return new CaptionAppearance(
+                prefs,
+                CaptionMode.values()[mode],
+                Size.values()[index],
+                Math.max(0, Math.min(160, prefs.getInt("bottom_margin_dp", DEFAULT_BOTTOM_MARGIN_DP))),
+                Math.max(0, Math.min(160, prefs.getInt("top_margin_dp", DEFAULT_TOP_MARGIN_DP))),
                 Math.max(-500, Math.min(500, prefs.getInt("offset_ms", 0))),
-                Alignment.values()[Math.floorMod(prefs.getInt("alignment", 1), Alignment.values().length)]);
+                Alignment.values()[Math.floorMod(prefs.getInt("alignment", 1), Alignment.values().length)],
+                LayoutPosition.values()[layout],
+                MultiGroupMode.values()[multiMode],
+                MultiGroupPriority.values()[multiPriority]);
     }
 
     static void changeMode(Context context) {
@@ -120,16 +194,39 @@ final class CaptionAppearance {
         preferences(context).edit().putInt("alignment", next).apply();
     }
 
+    static void changeLayout(Context context, int direction) {
+        int next = Math.floorMod(read(context).layout.ordinal() + direction, LayoutPosition.values().length);
+        preferences(context).edit().putInt("layout_position", next).apply();
+    }
+
+    static void changeMultiGroupMode(Context context, int direction) {
+        int next = Math.floorMod(read(context).multiGroupMode.ordinal() + direction, MultiGroupMode.values().length);
+        preferences(context).edit().putInt("multi_group_mode", next).apply();
+    }
+
+    static void changeMultiGroupPriority(Context context, int direction) {
+        int next = Math.floorMod(read(context).multiGroupPriority.ordinal() + direction, MultiGroupPriority.values().length);
+        preferences(context).edit().putInt("multi_group_priority", next).apply();
+    }
+
     static void restoreDefaults(Context context) {
         SharedPreferences.Editor editor = preferences(context).edit();
         for (Option option : Option.values()) editor.remove(option.key);
-        editor.remove("alignment").remove("caption_mode").remove("size")
-                .remove("bottom_margin_dp").remove("offset_ms").apply();
+        editor.remove("alignment").remove("layout_position")
+                .remove("multi_group_mode").remove("multi_group_priority")
+                .remove("caption_mode").remove("size")
+                .remove("bottom_margin_dp").remove("top_margin_dp").remove("offset_ms").apply();
     }
 
     static void adjustMargin(Context context, int deltaDp) {
-        int next = Math.max(0, Math.min(160, read(context).bottomMarginDp + deltaDp));
-        preferences(context).edit().putInt("bottom_margin_dp", next).apply();
+        CaptionAppearance current = read(context);
+        if (current.layout == LayoutPosition.BELOW_COMPASS) {
+            int next = Math.max(0, Math.min(160, current.topMarginDp + deltaDp));
+            preferences(context).edit().putInt("top_margin_dp", next).apply();
+        } else {
+            int next = Math.max(0, Math.min(160, current.bottomMarginDp + deltaDp));
+            preferences(context).edit().putInt("bottom_margin_dp", next).apply();
+        }
     }
 
     static void adjustOffset(Context context, int deltaMs) {

@@ -23,8 +23,30 @@ final class CaptionView extends View {
     private static Typeface bold;
     private final TextPaint primaryPaint;
     private final TextPaint sourcePaint;
-    private StaticLayout primary;
-    private StaticLayout source;
+    private static final class Block {
+        final StaticLayout primary;
+        final StaticLayout source;
+        final int textColor;
+
+        Block(StaticLayout primary, StaticLayout source, int textColor) {
+            this.primary = primary;
+            this.source = source;
+            this.textColor = textColor;
+        }
+
+        float height(float lineGap) {
+            return primary.getHeight() + (source == null ? 0 : lineGap + source.getHeight());
+        }
+
+        float widest() {
+            float w = widestLine(primary);
+            if (source != null) w = Math.max(w, widestLine(source));
+            return w;
+        }
+    }
+
+    private Block primaryBlock;
+    private Block secondaryBlock;
     private TvCaption cue;
     private CaptionAppearance appearance;
     private float scale;
@@ -65,11 +87,33 @@ final class CaptionView extends View {
         int textWidth = Math.max(1, width - 2 * padding);
         float size = appearance.size.fontPixels * scale;
         float minimum = Math.min(size, 23 * scale);
-        String line = cue.title + cue.text;
-        primaryPaint.setTextSize(size);
+        float widthNeeded = measureCueWidth(cue);
+        if (cue.secondary != null) {
+            widthNeeded = Math.max(widthNeeded, measureCueWidth(cue.secondary));
+        }
+        if (widthNeeded > textWidth) size = Math.max(minimum, size * textWidth / widthNeeded);
+        int lines = appearance.mode == CaptionMode.STACKED ? 2 : 1;
+        float blockGap = 10 * scale;
+        while (true) {
+            primaryBlock = buildBlock(cue, textWidth, size, lines);
+            secondaryBlock = cue.secondary == null ? null : buildBlock(cue.secondary, textWidth, size, lines);
+            float totalH = primaryBlock.height(lineGap())
+                    + (secondaryBlock == null ? 0 : blockGap + 2 * padding + secondaryBlock.height(lineGap()));
+            if (totalH <= height - 2 * padding || size <= 12 * scale) break;
+            size -= scale;
+        }
+    }
+
+    private float measureCueWidth(TvCaption item) {
+        primaryPaint.setTextSize(appearance.size.fontPixels * scale);
+        return Layout.getDesiredWidth(styledLine(item), primaryPaint);
+    }
+
+    private SpannableString styledLine(TvCaption item) {
+        String line = item.title + item.text;
         SpannableString styled = new SpannableString(line);
-        if (!cue.title.isEmpty()) {
-            final int color = cue.titleColor;
+        if (!item.title.isEmpty()) {
+            final int color = item.titleColor;
             styled.setSpan(new MetricAffectingSpan() {
                 @Override public void updateMeasureState(TextPaint paint) {
                     paint.setTypeface(bold);
@@ -79,22 +123,16 @@ final class CaptionView extends View {
                     updateMeasureState(paint);
                     if (paint.getStyle() == Paint.Style.FILL) paint.setColor(color);
                 }
-            }, 0, cue.title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }, 0, item.title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        float widthNeeded = Layout.getDesiredWidth(styled, primaryPaint);
-        if (widthNeeded > textWidth) size = Math.max(minimum, size * textWidth / widthNeeded);
-        int lines = appearance.mode == CaptionMode.STACKED ? 2 : 1;
-        while (true) {
-            primary = textLayout(styled, primaryPaint, textWidth, size, lines);
-            source = sourceLayout(textWidth, size);
-            if (textHeight() <= height - 2 * padding || size <= 12 * scale) break;
-            size -= scale;
-        }
+        return styled;
     }
 
-    private StaticLayout sourceLayout(int width, float primarySize) {
-        return cue.source.isEmpty() ? null
-                : textLayout(cue.source, sourcePaint, width, primarySize * appearance.value(Option.SOURCE_SIZE) / 100f, 1);
+    private Block buildBlock(TvCaption item, int textWidth, float size, int lines) {
+        StaticLayout p = textLayout(styledLine(item), primaryPaint, textWidth, size, lines);
+        StaticLayout s = item.source.isEmpty() ? null
+                : textLayout(item.source, sourcePaint, textWidth, size * appearance.value(Option.SOURCE_SIZE) / 100f, 1);
+        return new Block(p, s, appearance.textColorForPack(item.pack));
     }
 
     private StaticLayout textLayout(CharSequence text, TextPaint paint, int width, float size, int lines) {
@@ -109,48 +147,56 @@ final class CaptionView extends View {
                 .build();
     }
 
-    private float textHeight() {
-        return primary.getHeight() + (source == null ? 0 : lineGap() + source.getHeight());
-    }
-
     private float lineGap() {
         return appearance.mode == CaptionMode.STACKED ? Math.round(appearance.value(Option.GAP) * scale) : 0;
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (primary == null) {
+        if (primaryBlock == null) {
             return;
         }
         float padding = Math.max(2, Math.round(5 * scale));
-        float y = Math.max(padding, getHeight() - padding - textHeight());
+        float gap = lineGap();
+        float blockGap = 10 * scale;
+        float totalH = primaryBlock.height(gap)
+                + (secondaryBlock == null ? 0 : blockGap + 2 * padding + secondaryBlock.height(gap));
+        boolean topAligned = appearance.layout == CaptionAppearance.LayoutPosition.BELOW_COMPASS;
+        float y = topAligned ? padding : Math.max(padding, getHeight() - padding - totalH);
+        drawBlock(canvas, primaryBlock, y, padding, gap);
+        if (secondaryBlock != null) {
+            float secY = y + primaryBlock.height(gap) + 2 * padding + blockGap;
+            drawBlock(canvas, secondaryBlock, secY, padding, gap);
+        }
+    }
+
+    private void drawBlock(Canvas canvas, Block blockObj, float y, float padding, float gap) {
         canvas.save();
-        float block = widestLine(primary);
-        if (source != null) block = Math.max(block, widestLine(source));
-        float slack = Math.max(0, primary.getWidth() - block);
+        float block = blockObj.widest();
+        float slack = Math.max(0, blockObj.primary.getWidth() - block);
         float shift = appearance.alignment == CaptionAppearance.Alignment.LEFT ? -slack / 2
                 : appearance.alignment == CaptionAppearance.Alignment.RIGHT ? slack / 2 : 0;
         canvas.translate(padding + shift, y);
         float left = slack / 2 - padding;
         float right = left + block + 2 * padding;
         float radius = 9 * scale;
+        float h = blockObj.height(gap);
         int color = appearance.value(Option.BACKGROUND);
         if (color != 0) {
             background.setColor(color);
             background.setAlpha(255 * appearance.value(Option.OPACITY) / 100);
-            canvas.drawRoundRect(left, -padding, right, textHeight() + padding, radius, radius, background);
+            canvas.drawRoundRect(left, -padding, right, h + padding, radius, radius, background);
         }
         if (highlight != null) {
             highlight.setStyle(Paint.Style.STROKE);
             highlight.setStrokeWidth(3);
             highlight.setColor(0xffe6dce9);
-            canvas.drawRoundRect(left, -padding, right, textHeight() + padding, radius, radius, highlight);
+            canvas.drawRoundRect(left, -padding, right, h + padding, radius, radius, highlight);
         }
-        int textColor = appearance.value(Option.TEXT_COLOR);
-        drawLine(canvas, primary, primaryPaint, textColor);
-        if (source != null) {
-            canvas.translate(0, primary.getHeight() + lineGap());
-            drawLine(canvas, source, sourcePaint, textColor == PRIMARY_COLOR ? SOURCE_COLOR : textColor);
+        drawLine(canvas, blockObj.primary, primaryPaint, blockObj.textColor);
+        if (blockObj.source != null) {
+            canvas.translate(0, blockObj.primary.getHeight() + gap);
+            drawLine(canvas, blockObj.source, sourcePaint, blockObj.textColor == PRIMARY_COLOR ? SOURCE_COLOR : blockObj.textColor);
         }
         canvas.restore();
     }

@@ -8,14 +8,16 @@ internal enum class CaptionKind(val fallback: String, val color: Int) {
     RADIO("电台", 0xffffcf65.toInt()),
     MUSIC("音乐", 0xffffcf65.toInt()),
     NPC("路人", 0xff70ebbb.toInt()),
-    POLICE("警方电台", 0xff79c9ff.toInt())
+    POLICE("警方无线电", 0xff79c9ff.toInt())
 }
 
 internal data class TvCaption(
     @JvmField val text: String,
     @JvmField val source: String = "",
     @JvmField val title: String = "",
-    @JvmField val titleColor: Int = -1
+    @JvmField val titleColor: Int = -1,
+    @JvmField val secondary: TvCaption? = null,
+    @JvmField val pack: String = ""
 ) {
     fun tagged(pack: String, station: String = ""): TvCaption {
         if (text.isBlank()) return this
@@ -30,18 +32,19 @@ internal data class TvCaption(
             CaptionKind.RADIO, CaptionKind.MUSIC -> station.substringBefore(" · ").trim().trimEnd('：', ':')
             else -> ""
         }
-        return copy(title = name.ifBlank { kind.fallback } + "：", titleColor = kind.color)
+        return copy(title = name.ifBlank { kind.fallback } + "：", titleColor = kind.color, pack = pack)
     }
 
     fun forMode(mode: CaptionMode): TvCaption {
         val main = text.replace('\n', ' ').replace('\r', ' ').trim()
         val original = source.replace('\n', ' ').replace('\r', ' ').trim()
+        val sec = secondary?.forMode(mode)
         return when (mode) {
-            CaptionMode.CHINESE -> copy(text = main.ifBlank { original }, source = "")
-            CaptionMode.ORIGINAL -> copy(text = original.ifBlank { main }, source = "")
+            CaptionMode.CHINESE -> copy(text = main.ifBlank { original }, source = "", secondary = sec)
+            CaptionMode.ORIGINAL -> copy(text = original.ifBlank { main }, source = "", secondary = sec)
             CaptionMode.INLINE -> copy(text = listOf(main, original).filter { it.isNotEmpty() }
-                .distinct().joinToString("  ·  "), source = "")
-            CaptionMode.STACKED -> copy(text = main, source = original)
+                .distinct().joinToString("  ·  "), source = "", secondary = sec)
+            CaptionMode.STACKED -> copy(text = main, source = original, secondary = sec)
         }
     }
 

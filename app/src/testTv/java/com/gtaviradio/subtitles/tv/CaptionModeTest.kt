@@ -19,7 +19,7 @@ class CaptionModeTest {
         val npc = cue.tagged("npc", "不使用节目名")
         val police = cue.tagged("police")
         assertEquals("路人：", npc.title)
-        assertEquals("警方电台：", police.title)
+        assertEquals("警方无线电：", police.title)
         assertNotEquals(npc.titleColor, police.titleColor)
         assertNotEquals(npc.titleColor, cue.titleColor)
         assertEquals("电台：", cue.tagged("radio").title)
