@@ -135,7 +135,7 @@ final class CaptionView extends View {
     private Block buildBlock(TvCaption item, int textWidth, float size, int lines) {
         StaticLayout p = textLayout(styledLine(item), primaryPaint, textWidth, size, lines);
         StaticLayout s = item.source.isEmpty() ? null
-                : textLayout(item.source, sourcePaint, textWidth, size * appearance.value(Option.SOURCE_SIZE) / 100f, 1);
+                : textLayout(item.source, sourcePaint, textWidth, size * appearance.value(Option.SOURCE_SIZE) / 100f, 2);
         return new Block(p, s, appearance.textColorForPack(item.pack));
     }
 

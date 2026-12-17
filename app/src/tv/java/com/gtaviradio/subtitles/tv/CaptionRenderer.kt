@@ -319,7 +319,7 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 x = (screenW * 0.0155f).roundToInt()
-                y = (screenH * 0.116f).roundToInt()
+                y = (screenH * 0.119f).roundToInt()
                 alpha = 1f
                 title = "GTA VI EchoSub dispatch"
             }
@@ -408,8 +408,11 @@ internal class RadioStreamView(context: Context) : View(context) {
     private var srcText = ""
     private var textColor = 0xF5FFFFFF.toInt()
     private var fontScale = 1f
+    private var sourceRatio = 0.80f
+    private var gapValue = 2
     private var bgAlphaFactor = 1f
     private var currentKey = ""
+    private var notifyingInvalidate = false
     var onInvalidate: (() -> Unit)? = null
 
     private var bodyLayout: StaticLayout? = null
@@ -455,17 +458,22 @@ internal class RadioStreamView(context: Context) : View(context) {
         val configured = appearance.textColorForPack(cue.pack)
         val nextColor = if (configured == 0xFFFFFFFF.toInt()) 0xF5FFFFFF.toInt() else configured
         val nextScale = appearance.radioSize.scale
+        val nextSourceRatio = appearance.value(CaptionAppearance.Option.SOURCE_SIZE) / 100f
+        val nextGap = appearance.value(CaptionAppearance.Option.GAP)
         val nextBgAlpha = appearance.radioBgAlphaFactor()
 
         // Instrumental / vocal-pause state: keep HUD + header persistent, linger previous lyric briefly
         if (nextMain.isBlank()) {
             val prevChannelKey = header?.channelKey
             val channelChanged = prevChannelKey != null && prevChannelKey != nextHeader.channelKey
-            val styleChanged = fontScale != nextScale || bgAlphaFactor != nextBgAlpha
+            val styleChanged = fontScale != nextScale || sourceRatio != nextSourceRatio ||
+                gapValue != nextGap || bgAlphaFactor != nextBgAlpha
             header = nextHeader
             logoBitmap = StationBranding.loadLogo(context, nextHeader.iconAsset)
             textColor = nextColor
             fontScale = nextScale
+            sourceRatio = nextSourceRatio
+            gapValue = nextGap
             bgAlphaFactor = nextBgAlpha
             if (styleChanged && width > 0) {
                 buildLayout(width)
@@ -482,7 +490,7 @@ internal class RadioStreamView(context: Context) : View(context) {
         }
 
         lingerHandler.removeCallbacks(clearLyricOnPause)
-        val nextKey = "${nextHeader.channelKey}|$nextMain|$nextSrc|$nextColor|$nextScale|$nextBgAlpha"
+        val nextKey = "${nextHeader.channelKey}|$nextMain|$nextSrc|$nextColor|$nextScale|$nextSourceRatio|$nextGap|$nextBgAlpha"
         if (nextKey == currentKey && bodyLayout != null) return
 
         val prevChannelKey = header?.channelKey
@@ -505,6 +513,8 @@ internal class RadioStreamView(context: Context) : View(context) {
         srcText = nextSrc
         textColor = nextColor
         fontScale = nextScale
+        sourceRatio = nextSourceRatio
+        gapValue = nextGap
         bgAlphaFactor = nextBgAlpha
         currentKey = nextKey
 
@@ -543,7 +553,14 @@ internal class RadioStreamView(context: Context) : View(context) {
 
     override fun invalidate() {
         super.invalidate()
-        onInvalidate?.invoke()
+        val cb = onInvalidate ?: return
+        if (notifyingInvalidate) return
+        notifyingInvalidate = true
+        try {
+            cb()
+        } finally {
+            notifyingInvalidate = false
+        }
     }
 
     override fun onDetachedFromWindow() {
@@ -610,9 +627,12 @@ internal class RadioStreamView(context: Context) : View(context) {
         return (prevContentH + (targetContentH - prevContentH) * lineProgress).coerceAtLeast(0f)
     }
 
+    private fun effectiveSrcGap(boxW: Float): Float =
+        boxW * (0.008f + gapValue * 0.0012f)
+
     private fun measureContentHeight(body: StaticLayout?, src: StaticLayout?, boxW: Float): Float {
         if (body == null || boxW <= 0f) return 0f
-        val srcGap = boxW * 0.012f
+        val srcGap = effectiveSrcGap(boxW)
         return body.height + (src?.let { srcGap + it.height } ?: 0f)
     }
 
@@ -630,26 +650,46 @@ internal class RadioStreamView(context: Context) : View(context) {
         titlePaint.textSize = boxW * 0.048f * fontScale
         subPaint.textSize = boxW * 0.036f * fontScale
         dotPaint.textSize = boxW * 0.036f * fontScale
-        bodyPaint.textSize = boxW * 0.061f * fontScale
-        sourcePaint.textSize = boxW * 0.043f * fontScale
 
-        bodyLayout = StaticLayout.Builder.obtain(mainText, 0, mainText.length, bodyPaint, textW)
-            .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
-            .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
-            .setIncludePad(false)
-            .setLineSpacing(boxW * 0.009f, 1f)
-            .setMaxLines(if (srcText.isNotEmpty()) 2 else 3)
-            .setEllipsize(TextUtils.TruncateAt.END)
-            .build()
-        sourceLayout = if (srcText.isEmpty()) null else {
-            StaticLayout.Builder.obtain(srcText, 0, srcText.length, sourcePaint, textW)
+        val padTop = boxW * 0.026f
+        val padBot = boxW * 0.030f
+        val badgeSize = boxW * 0.074f
+        val headerGap = boxW * 0.018f
+        val maxViewportH = if (height > 0) (height - padTop - badgeSize - headerGap - padBot).coerceAtLeast(1f) else Float.MAX_VALUE
+        val srcGap = effectiveSrcGap(boxW)
+
+        var fitScale = fontScale
+        while (true) {
+            val bodySize = boxW * 0.061f * fitScale
+            val srcSize = bodySize * sourceRatio
+            bodyPaint.textSize = bodySize
+            sourcePaint.textSize = srcSize
+            val bodyLines = if (srcText.isNotEmpty()) 2 else 4
+            val srcLines = if (fitScale > fontScale * 0.85f) 2 else 1
+
+            val bLayout = StaticLayout.Builder.obtain(mainText, 0, mainText.length, bodyPaint, textW)
                 .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
                 .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
                 .setIncludePad(false)
-                .setLineSpacing(boxW * 0.006f, 1f)
-                .setMaxLines(1)
+                .setLineSpacing(boxW * 0.008f, 1f)
+                .setMaxLines(bodyLines)
                 .setEllipsize(TextUtils.TruncateAt.END)
                 .build()
+            val sLayout = if (srcText.isEmpty()) null else {
+                StaticLayout.Builder.obtain(srcText, 0, srcText.length, sourcePaint, textW)
+                    .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
+                    .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+                    .setIncludePad(false)
+                    .setLineSpacing(boxW * 0.005f, 1f)
+                    .setMaxLines(srcLines)
+                    .setEllipsize(TextUtils.TruncateAt.END)
+                    .build()
+            }
+            val totalH = bLayout.height + (sLayout?.let { srcGap + it.height } ?: 0f)
+            bodyLayout = bLayout
+            sourceLayout = sLayout
+            if (totalH <= maxViewportH || fitScale <= fontScale * 0.72f) break
+            fitScale *= 0.92f
         }
     }
 
@@ -705,7 +745,7 @@ internal class RadioStreamView(context: Context) : View(context) {
         val itemGap = boxW * 0.018f
         val subGap = boxW * 0.014f
         val headerGap = boxW * 0.018f
-        val srcGap = boxW * 0.012f
+        val srcGap = effectiveSrcGap(boxW)
         val accentBarW = maxOf(1.5f, boxW * 0.006f)
         val bgCornerR = boxW * 0.012f
 
@@ -877,8 +917,10 @@ internal class RadioStreamView(context: Context) : View(context) {
         bodyPaint.clearShadowLayer()
         source?.let { sLayout ->
             canvas.translate(0f, body.height + srcGap)
-            sourcePaint.color = 0xD1EBF0F8.toInt()
-            sourcePaint.alpha = (alpha * 0xD1 / 255).coerceIn(0, 255)
+            val baseSrcColor = if ((textColor and 0x00FFFFFF) == 0x00FFFFFF) 0xD1EBF0F8.toInt()
+                else (0xD6 shl 24) or (textColor and 0x00FFFFFF)
+            sourcePaint.color = baseSrcColor
+            sourcePaint.alpha = (alpha * ((baseSrcColor ushr 24) and 0xFF) / 255).coerceIn(0, 255)
             sourcePaint.setShadowLayer(shadowR * 0.85f, 0f, shadowDy, shadowColor)
             sLayout.draw(canvas)
             sourcePaint.clearShadowLayer()
@@ -939,6 +981,8 @@ internal class PoliceRadioView(context: Context) : View(context) {
     private var sourceLayout: StaticLayout? = null
     private var textColor = 0xf5ffffff.toInt()
     private var fontScale = 1f
+    private var sourceRatio = 0.80f
+    private var gapValue = 2
     private var bgAlphaFactor = 1f
     private var mainText = ""
     private var srcText = ""
@@ -950,6 +994,8 @@ internal class PoliceRadioView(context: Context) : View(context) {
         val configured = appearance.textColorForPack("police")
         textColor = if (configured == 0xffffffff.toInt()) 0xf5ffffff.toInt() else configured
         fontScale = appearance.policeSize.textScale
+        sourceRatio = appearance.value(CaptionAppearance.Option.SOURCE_SIZE) / 100f
+        gapValue = appearance.value(CaptionAppearance.Option.GAP)
         bgAlphaFactor = appearance.policeBgAlphaFactor()
         buildLayout(width)
         invalidate()
@@ -959,6 +1005,9 @@ internal class PoliceRadioView(context: Context) : View(context) {
         buildLayout(w)
     }
 
+    private fun effectiveSrcGap(boxW: Float): Float =
+        boxW * (0.007f + gapValue * 0.0009f)
+
     private fun buildLayout(w: Int) {
         if (mainText.isBlank() || w <= 0) {
             bodyLayout = null
@@ -967,28 +1016,51 @@ internal class PoliceRadioView(context: Context) : View(context) {
         }
         val boxW = w.toFloat()
         val padH = boxW * 0.044f
+        val padTop = boxW * 0.023f
+        val headerGap = boxW * 0.014f
+        val padBot = boxW * 0.021f
         val textW = (boxW - 2f * padH).roundToInt().coerceAtLeast(1)
+
         headerPaint.textSize = boxW * 0.043f * fontScale
-        bodyPaint.textSize = boxW * 0.050f * fontScale
-        sourcePaint.textSize = boxW * 0.038f * fontScale
         versionPaint.textSize = boxW * 0.028f * fontScale
-        bodyLayout = StaticLayout.Builder.obtain(mainText, 0, mainText.length, bodyPaint, textW)
-            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
-            .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
-            .setIncludePad(false)
-            .setLineSpacing(boxW * 0.006f, 1f)
-            .setMaxLines(if (srcText.isNotEmpty()) 2 else 3)
-            .setEllipsize(TextUtils.TruncateAt.END)
-            .build()
-        sourceLayout = if (srcText.isEmpty()) null else {
-            StaticLayout.Builder.obtain(srcText, 0, srcText.length, sourcePaint, textW)
+        val badgeSize = boxW * 0.056f * fontScale
+        val headerTextH = headerPaint.fontMetrics.let { it.descent - it.ascent }
+        val headerRowH = maxOf(badgeSize, headerTextH)
+        val maxContentH = if (height > 0) (height - padTop - headerRowH - headerGap - padBot).coerceAtLeast(1f) else Float.MAX_VALUE
+        val srcGap = effectiveSrcGap(boxW)
+
+        var fitScale = fontScale
+        while (true) {
+            val bodySize = boxW * 0.050f * fitScale
+            val srcSize = bodySize * sourceRatio
+            bodyPaint.textSize = bodySize
+            sourcePaint.textSize = srcSize
+            val bodyLines = if (srcText.isNotEmpty()) 2 else 3
+            val srcLines = if (fitScale > fontScale * 0.88f) 2 else 1
+
+            val bLayout = StaticLayout.Builder.obtain(mainText, 0, mainText.length, bodyPaint, textW)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
                 .setIncludePad(false)
-                .setLineSpacing(boxW * 0.004f, 1f)
-                .setMaxLines(1)
+                .setLineSpacing(boxW * 0.006f, 1f)
+                .setMaxLines(bodyLines)
                 .setEllipsize(TextUtils.TruncateAt.END)
                 .build()
+            val sLayout = if (srcText.isEmpty()) null else {
+                StaticLayout.Builder.obtain(srcText, 0, srcText.length, sourcePaint, textW)
+                    .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                    .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+                    .setIncludePad(false)
+                    .setLineSpacing(boxW * 0.004f, 1f)
+                    .setMaxLines(srcLines)
+                    .setEllipsize(TextUtils.TruncateAt.END)
+                    .build()
+            }
+            val totalContentH = bLayout.height + (sLayout?.let { srcGap + it.height } ?: 0f)
+            bodyLayout = bLayout
+            sourceLayout = sLayout
+            if (totalContentH <= maxContentH || fitScale <= fontScale * 0.72f) break
+            fitScale *= 0.92f
         }
     }
 
@@ -996,10 +1068,10 @@ internal class PoliceRadioView(context: Context) : View(context) {
         val layout = bodyLayout ?: return 0f
         val boxW = width.toFloat()
         if (boxW <= 0f) return 0f
-        val padTop = boxW * 0.024f
+        val padTop = boxW * 0.023f
         val headerGap = boxW * 0.014f
-        val srcGap = boxW * 0.010f
-        val padBot = boxW * 0.024f
+        val srcGap = effectiveSrcGap(boxW)
+        val padBot = boxW * 0.021f
         val badgeSize = boxW * 0.056f * fontScale
         val headerTextH = headerPaint.fontMetrics.let { it.descent - it.ascent }
         val headerRowH = maxOf(badgeSize, headerTextH)
@@ -1042,10 +1114,10 @@ internal class PoliceRadioView(context: Context) : View(context) {
         if (boxW <= 0f) return
 
         val padH = boxW * 0.044f
-        val padTop = boxW * 0.024f
+        val padTop = boxW * 0.023f
         val headerGap = boxW * 0.014f
-        val srcGap = boxW * 0.010f
-        val padBot = boxW * 0.024f
+        val srcGap = effectiveSrcGap(boxW)
+        val padBot = boxW * 0.021f
         val radius = boxW * 0.038f
         val badgeSize = boxW * 0.056f * fontScale
         val iconGap = boxW * 0.020f
@@ -1139,7 +1211,8 @@ internal class PoliceRadioView(context: Context) : View(context) {
         sourceLayout?.let { sLayout ->
             canvas.translate(0f, layout.height + srcGap)
             sourcePaint.setShadowLayer(boxW * 0.0045f, 0f, boxW * 0.0025f, 0x88000000.toInt())
-            sourcePaint.color = 0xCCEEF2FA.toInt()
+            sourcePaint.color = if ((textColor and 0x00FFFFFF) == 0x00FFFFFF) 0xCCEEF2FA.toInt()
+                else (0xD6 shl 24) or (textColor and 0x00FFFFFF)
             sLayout.draw(canvas)
             sourcePaint.clearShadowLayer()
         }

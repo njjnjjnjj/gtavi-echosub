@@ -30,20 +30,25 @@ final class CaptionAppearance {
     }
 
     enum PoliceCardSize {
-        COMPACT("紧凑", 0.220f, 0.126f, 0.90f),
-        STANDARD("标准（不侵入）", 0.245f, 0.138f, 1.0f),
-        LARGE("大号", 0.285f, 0.210f, 1.18f);
+        COMPACT("紧凑", 0.88f),
+        STANDARD("标准", 1.00f),
+        LARGE("大号", 1.15f);
+
+        static final float BASE_WIDTH_RATIO = 0.248f;
+        static final float BASE_MAX_HEIGHT_RATIO = 0.134f;
 
         final String label;
+        final float scale;
         final float widthRatio;
         final float maxHeightRatio;
         final float textScale;
 
-        PoliceCardSize(String label, float widthRatio, float maxHeightRatio, float textScale) {
+        PoliceCardSize(String label, float scale) {
             this.label = label;
-            this.widthRatio = widthRatio;
-            this.maxHeightRatio = maxHeightRatio;
-            this.textScale = textScale;
+            this.scale = scale;
+            this.widthRatio = BASE_WIDTH_RATIO * scale;
+            this.maxHeightRatio = BASE_MAX_HEIGHT_RATIO * scale;
+            this.textScale = scale;
         }
     }
 
