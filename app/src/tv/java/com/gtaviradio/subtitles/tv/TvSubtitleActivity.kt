@@ -227,7 +227,7 @@ class TvSubtitleActivity : ComponentActivity() {
         window.navigationBarColor = 0xff372441.toInt()
         val root = column().apply {
             background = SettingsBackdrop()
-            setPadding(px(24), px(13), px(24), px(14))
+            setPadding(px(24), px(8), px(24), px(14))
         }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         header.addView(ImageView(this).apply {
@@ -240,7 +240,7 @@ class TvSubtitleActivity : ComponentActivity() {
         header.addView(connection)
         root.addView(header)
         val tabs = LinearLayout(this)
-        root.addView(tabs, LinearLayout.LayoutParams(-1, px(30)).apply { topMargin = px(6) })
+        root.addView(tabs, LinearLayout.LayoutParams(-1, px(30)).apply { topMargin = px(11) })
         val body = LinearLayout(this)
         root.addView(body, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = px(24) })
         val pages = android.widget.FrameLayout(this)
