@@ -11,7 +11,7 @@ android {
     ndkVersion = "28.2.13676358"
 
     defaultConfig {
-        applicationId = "com.gtaviradio.subtitles"
+        applicationId = "io.github.njjnjjnjj.echosub.tv"
         minSdk = 26
         targetSdk = 34
         versionCode = 4
@@ -31,7 +31,6 @@ android {
 
     flavorDimensions += "device"
     productFlavors {
-        create("phone") { dimension = "device" }
         create("tv") {
             dimension = "device"
             isDefault = true
@@ -84,7 +83,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
-            isShrinkResources = false
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -109,12 +108,6 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
-    }
-    buildFeatures {
-        compose = true
-    }
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.10"
     }
     externalNativeBuild {
         cmake {
@@ -175,16 +168,9 @@ dependencies {
     add("tvImplementation", "dev.mobile:dadb:1.2.9") {
         exclude(group = "org.graalvm.buildtools", module = "junit-platform-native")
     }
-    val composeBom = platform("androidx.compose:compose-bom:2024.02.01")
-    implementation(composeBom)
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
-    implementation("androidx.activity:activity-compose:1.8.2")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-graphics")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.datastore:datastore-preferences:1.0.0")
+    implementation("androidx.activity:activity-ktx:1.8.2")
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:core:1.5.0")
     androidTestImplementation("androidx.test:runner:1.5.2")
@@ -292,7 +278,7 @@ val checkExternalPacks by tasks.registering {
 }
 
 tasks.configureEach {
-    if (name == "prePhoneDebugBuild" || name == "prePhoneReleaseBuild" || name == "preTvReleaseBuild" || name == "preTvDebugBuild") {
+    if (name == "preTvReleaseBuild" || name == "preTvDebugBuild") {
         dependsOn(checkExternalPacks)
     }
 }
