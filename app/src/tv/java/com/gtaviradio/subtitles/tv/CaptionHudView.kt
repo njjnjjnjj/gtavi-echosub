@@ -224,7 +224,7 @@ internal class CaptionHudView(context: Context) : View(context) {
         }
 
         showSideStream = settings.radioEnabled && radioCue != null
-        val radioParams = CaptionRenderer.radioWindowParameters(display)
+        val radioParams = CaptionRenderer.radioWindowParameters(display, settings.safeMarginPct())
         radioX = screenWidth - radioParams.x - radioParams.width
         radioY = radioParams.y.toFloat()
         radioBoxW = radioParams.width.toFloat()
@@ -235,7 +235,7 @@ internal class CaptionHudView(context: Context) : View(context) {
         }
 
         showPoliceCard = settings.policeEnabled && policeCue != null && policeCue.text.isNotBlank()
-        val policeParams = CaptionRenderer.policeWindowParameters(display, settings.policeSize)
+        val policeParams = CaptionRenderer.policeWindowParameters(display, settings.policeSize, settings.safeMarginPct())
         policeX = policeParams.x.toFloat()
         policeY = policeParams.y.toFloat()
         policeBoxW = policeParams.width.toFloat()

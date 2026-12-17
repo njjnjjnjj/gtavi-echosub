@@ -66,6 +66,16 @@ final class CaptionAppearance {
         LayoutPosition(String label) { this.label = label; }
     }
 
+    enum Preset {
+        DEFAULT_BILINGUAL("默认双语"),
+        CINEMA_MINIMAL("电影极简"),
+        HIGH_CONTRAST("护眼高对比"),
+        CHINESE_IMMERSIVE("纯中文沉浸");
+
+        final String label;
+        Preset(String label) { this.label = label; }
+    }
+
     enum Option {
         TEXT_COLOR("text_color", 0, "白色 黄色 青色 绿色 粉色 黑色",
                 0xffffffff, 0xffffdf69, 0xff88eaff, 0xff91f5b0, 0xffffabc9, 0xff101010),
@@ -86,7 +96,10 @@ final class CaptionAppearance {
         OPACITY("background_opacity", 2, "20% 40% 60% 80% 100%", 20, 40, 60, 80, 100),
         RADIO_BG_OPACITY("radio_bg_opacity", 5, "关闭 20% 40% 60% 80% 100%", 0, 20, 40, 60, 80, 100),
         POLICE_BG_OPACITY("police_bg_opacity", 5, "关闭 20% 40% 60% 80% 100%", 0, 20, 40, 60, 80, 100),
-        POLICE_HOLD_MS("police_hold_ms", 2, "关闭 2秒 4秒 6秒 8秒", 0, 2000, 4000, 6000, 8000);
+        POLICE_HOLD_MS("police_hold_ms", 2, "关闭 2秒 4秒 6秒 8秒", 0, 2000, 4000, 6000, 8000),
+        RADIO_HOLD_MS("radio_hold_ms", 1, "5秒 8.5秒 12秒", 5000, 8500, 12000),
+        SAFE_MARGIN("safe_margin_pct", 0, "关闭 1% 2% 3% 4% 5%", 0, 1, 2, 3, 4, 5),
+        SENSITIVITY("sensitivity_level", 2, "省电 均衡 极限", 0, 1, 2);
 
         final String key;
         final int defaultIndex;
@@ -166,6 +179,18 @@ final class CaptionAppearance {
 
     float policeMinHoldSec() {
         return value(Option.POLICE_HOLD_MS) / 1000f;
+    }
+
+    long radioHoldMs() {
+        return value(Option.RADIO_HOLD_MS);
+    }
+
+    int safeMarginPct() {
+        return value(Option.SAFE_MARGIN);
+    }
+
+    int sensitivityCode() {
+        return value(Option.SENSITIVITY);
     }
 
     private CaptionAppearance(
@@ -301,11 +326,99 @@ final class CaptionAppearance {
     }
 
     static void adjustOffset(Context context, int deltaMs) {
-        int next = Math.max(-500, Math.min(500, read(context).offsetMs + deltaMs));
+        setOffsetMs(context, read(context).offsetMs + deltaMs);
+    }
+
+    static void setOffsetMs(Context context, int offsetMs) {
+        int next = Math.max(-500, Math.min(500, offsetMs));
         preferences(context).edit().putInt("offset_ms", next).apply();
     }
 
-    private static SharedPreferences preferences(Context context) {
+    static void setNpcEnabled(Context context, boolean enabled) {
+        preferences(context).edit().putBoolean("npc_enabled", enabled).apply();
+    }
+
+    static void setRadioEnabled(Context context, boolean enabled) {
+        preferences(context).edit().putBoolean("radio_enabled", enabled).apply();
+    }
+
+    static void setPoliceEnabled(Context context, boolean enabled) {
+        preferences(context).edit().putBoolean("police_enabled", enabled).apply();
+    }
+
+    static void setMode(Context context, CaptionMode mode) {
+        preferences(context).edit().putInt("caption_mode", mode.ordinal()).apply();
+    }
+
+    static void setOptionValue(Context context, Option option, int value) {
+        for (int candidate : option.values) {
+            if (candidate == value) {
+                preferences(context).edit().putInt(option.key, value).apply();
+                return;
+            }
+        }
+    }
+
+    static Preset currentPreset(Context context) {
+        int ordinal = Math.floorMod(preferences(context).getInt("appearance_preset", 0), Preset.values().length);
+        return Preset.values()[ordinal];
+    }
+
+    static void cyclePreset(Context context, int direction) {
+        int next = Math.floorMod(currentPreset(context).ordinal() + direction, Preset.values().length);
+        applyPreset(context, Preset.values()[next]);
+    }
+
+    static void applyPreset(Context context, Preset preset) {
+        SharedPreferences.Editor editor = preferences(context).edit();
+        editor.putInt("appearance_preset", preset.ordinal());
+        switch (preset) {
+            case DEFAULT_BILINGUAL:
+                editor.putInt("caption_mode", CaptionMode.STACKED.ordinal())
+                        .putInt("size", Size.MEDIUM.ordinal())
+                        .putInt(Option.TEXT_COLOR.key, 0xffffffff)
+                        .putInt(Option.OUTLINE.key, 115)
+                        .putInt(Option.SHADOW.key, 2)
+                        .putInt(Option.BACKGROUND.key, 0)
+                        .putInt(Option.RADIO_BG_OPACITY.key, 100)
+                        .putInt(Option.POLICE_BG_OPACITY.key, 100);
+                break;
+            case CINEMA_MINIMAL:
+                editor.putInt("caption_mode", CaptionMode.STACKED.ordinal())
+                        .putInt("size", Size.SMALL.ordinal())
+                        .putInt(Option.TEXT_COLOR.key, 0xffffffff)
+                        .putInt(Option.OUTLINE.key, 60)
+                        .putInt(Option.SHADOW.key, 2)
+                        .putInt(Option.BACKGROUND.key, 0)
+                        .putInt(Option.RADIO_BG_OPACITY.key, 60)
+                        .putInt(Option.POLICE_BG_OPACITY.key, 80);
+                break;
+            case HIGH_CONTRAST:
+                editor.putInt("caption_mode", CaptionMode.STACKED.ordinal())
+                        .putInt("size", Size.LARGE.ordinal())
+                        .putInt(Option.TEXT_COLOR.key, 0xffffdf69)
+                        .putInt(Option.OUTLINE.key, 180)
+                        .putInt(Option.SHADOW.key, 3)
+                        .putInt(Option.BACKGROUND.key, 0xff000000)
+                        .putInt(Option.OPACITY.key, 80)
+                        .putInt(Option.RADIO_BG_OPACITY.key, 100)
+                        .putInt(Option.POLICE_BG_OPACITY.key, 100);
+                break;
+            case CHINESE_IMMERSIVE:
+                editor.putInt("caption_mode", CaptionMode.CHINESE.ordinal())
+                        .putInt("size", Size.MEDIUM.ordinal())
+                        .putInt(Option.TEXT_COLOR.key, 0xffffffff)
+                        .putInt(Option.OUTLINE.key, 115)
+                        .putInt(Option.SHADOW.key, 2)
+                        .putInt(Option.BACKGROUND.key, 0)
+                        .putInt(Option.RADIO_BG_OPACITY.key, 80)
+                        .putInt(Option.POLICE_BG_OPACITY.key, 100);
+                break;
+        }
+        editor.apply();
+    }
+
+    static SharedPreferences preferences(Context context) {
         return context.getSharedPreferences("caption_appearance", Context.MODE_PRIVATE);
     }
 }

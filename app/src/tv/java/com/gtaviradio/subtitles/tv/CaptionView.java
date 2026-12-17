@@ -18,9 +18,6 @@ final class CaptionView extends View {
     private static final int PRIMARY_COLOR = 0xffffffff;
     private static final int SOURCE_COLOR = 0xffe5e5e5;
     private static final int OUTLINE_COLOR = 0xff080808;
-    private static final String FONT = "fonts/NotoSansSC.ttf";
-    private static Typeface medium;
-    private static Typeface bold;
     private final TextPaint primaryPaint;
     private final TextPaint sourcePaint;
     private static final class Block {
@@ -63,9 +60,7 @@ final class CaptionView extends View {
 
     CaptionView(Context context) {
         super(context);
-        // Only built on the UI thread. Reuse both weights across successive cue windows.
-        if (medium == null) medium = font(context, 500);
-        if (bold == null) bold = font(context, 700);
+        Typeface medium = CaptionFonts.medium(context);
         primaryPaint = createPaint(medium);
         sourcePaint = createPaint(medium);
     }
@@ -120,7 +115,7 @@ final class CaptionView extends View {
             final int color = item.titleColor;
             styled.setSpan(new MetricAffectingSpan() {
                 @Override public void updateMeasureState(TextPaint paint) {
-                    paint.setTypeface(bold);
+                    paint.setTypeface(CaptionFonts.bold(getContext()));
                 }
 
                 @Override public void updateDrawState(TextPaint paint) {
@@ -231,13 +226,6 @@ final class CaptionView extends View {
         paint.setColor(color);
         layout.draw(canvas);
         paint.clearShadowLayer();
-    }
-
-    private static Typeface font(Context context, int weight) {
-        return new Typeface.Builder(context.getAssets(), FONT)
-                .setFontVariationSettings("'wght' " + weight)
-                .setWeight(weight)
-                .build();
     }
 
     private static TextPaint createPaint(Typeface typeface) {
