@@ -172,11 +172,38 @@ val syncBasePacks by tasks.registering {
             return@doLast
         }
         val script = rootProject.file("tools/sync_upstream_packs.py")
-        val pythonCmd = listOf("python", "python3", "py").firstOrNull { cmd ->
+        val home = System.getProperty("user.home")
+        val candidates = mutableListOf<String>()
+        project.findProperty("pythonExe")?.toString()?.let { candidates += it }
+        System.getenv("PYTHON_EXE")?.let { candidates += it }
+        candidates += listOf("python", "python3", "py")
+        listOf(
+            file("$home/.conda/envs"),
+            file("$home/miniconda3/envs"),
+            file("$home/anaconda3/envs"),
+            file("$home/AppData/Local/Programs/Python")
+        ).filter { it.isDirectory }.forEach { dir ->
+            dir.listFiles()?.forEach { child ->
+                candidates += file("${child.absolutePath}/python.exe").absolutePath
+            }
+        }
+        candidates += listOf(
+            "$home/miniconda3/python.exe",
+            "$home/anaconda3/python.exe",
+            "C:/ProgramData/miniconda3/python.exe",
+            "C:/ProgramData/anaconda3/python.exe"
+        )
+        val pythonCmd = candidates.firstOrNull { cmd ->
+            if (cmd.contains("WindowsApps", ignoreCase = true)) return@firstOrNull false
             runCatching {
-                ProcessBuilder(cmd, "--version").start().waitFor() == 0
+                val p = ProcessBuilder(cmd, "-c", "import sys; assert sys.version_info >= (3, 9)")
+                    .redirectErrorStream(true)
+                    .start()
+                p.waitFor() == 0
             }.getOrDefault(false)
-        } ?: throw GradleException("Python 3 is required to run tools/sync_upstream_packs.py")
+        } ?: throw GradleException(
+            "Python 3 is required to run tools/sync_upstream_packs.py (set PYTHON_EXE or -PpythonExe=<path>)"
+        )
         logger.lifecycle("Base packs missing; running ${script.name} to download and convert upstream packs...")
         val proc = ProcessBuilder(pythonCmd, script.absolutePath)
             .directory(rootProject.projectDir)

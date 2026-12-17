@@ -9,12 +9,10 @@ without tracking any binary pack files in Git.
 from __future__ import annotations
 
 import argparse
-import json
-import os
+import re
 import shutil
 import subprocess
 import sys
-import tempfile
 import urllib.error
 import urllib.request
 import zipfile
@@ -39,26 +37,22 @@ def is_base_ready(out_dir: Path) -> bool:
     return True
 
 
+def is_gamesub_root(root: Path) -> bool:
+    return (
+        (root / "radio" / "postings.index.json").is_file()
+        and (root / "music" / "postings.index.json").is_file()
+        and (root / "npc" / "npc.postings.index.json").is_file()
+    )
+
+
 def find_gamesub_root(root: Path) -> Path | None:
-    if all((root / k / "unified.postings.index.json").is_file() for k in BASE_KINDS):
+    if is_gamesub_root(root):
         return root
-    for candidate in root.rglob("unified.postings.index.json"):
+    for candidate in root.rglob("postings.index.json"):
         parent = candidate.parent.parent
-        if all((parent / k / "unified.postings.index.json").is_file() for k in BASE_KINDS):
+        if is_gamesub_root(parent):
             return parent
     return None
-
-
-def http_json(url: str) -> dict | list:
-    req = urllib.request.Request(
-        url,
-        headers={
-            "Accept": "application/vnd.github+json",
-            "User-Agent": "EchoSub-PackSync/1.0",
-        },
-    )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
 
 
 def download_file(url: str, dest: Path) -> None:
@@ -77,35 +71,57 @@ def download_file(url: str, dest: Path) -> None:
             downloaded += len(chunk)
             if total > 0:
                 pct = int(downloaded * 100 / total)
-                if pct >= last_pct + 5:
+                if pct >= last_pct + 10:
                     last_pct = pct
-                    print(f"Downloading {dest.name}: {pct}% ({downloaded // (1024 * 1024)} MB)", flush=True)
+                    print(f"[sync] Downloading {dest.name}: {pct}% ({downloaded // (1024 * 1024)} MB)", flush=True)
     tmp.replace(dest)
 
 
-def pick_upstream_asset(repos: list[str]) -> tuple[str, str] | None:
+def list_release_assets_web(repo: str) -> list[str]:
+    req = urllib.request.Request(
+        f"https://github.com/{repo}/releases/latest",
+        headers={"User-Agent": "Mozilla/5.0"},
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        final_url = resp.url
+    tag = final_url.rstrip("/").split("/")[-1]
+    ea_url = f"https://github.com/{repo}/releases/expanded_assets/{tag}"
+    ea_req = urllib.request.Request(ea_url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(ea_req, timeout=30) as ea_resp:
+        html = ea_resp.read().decode("utf-8", "ignore")
+    links = re.findall(r'href="([^"]*/releases/download/[^"]+)"', html)
+    urls: list[str] = []
+    for href in links:
+        full = href if href.startswith("http") else f"https://github.com{href}"
+        if full not in urls:
+            urls.append(full)
+    return urls
+
+
+def pick_upstream_urls(repos: list[str]) -> list[str]:
     for repo in repos:
         try:
-            releases = http_json(f"https://api.github.com/repos/{repo}/releases?per_page=5")
+            urls = list_release_assets_web(repo)
         except (urllib.error.URLError, TimeoutError) as exc:
             print(f"[sync] Failed to query {repo} releases: {exc}", file=sys.stderr)
             continue
-        if not isinstance(releases, list):
+        if not urls:
             continue
-        for rel in releases:
-            assets = rel.get("assets") or []
-            # Prefer GameSub / RadioSub / Full archives
-            ranked = sorted(
-                (a for a in assets if a.get("name", "").lower().endswith((".zip", ".7z"))),
-                key=lambda a: (
-                    0 if "gamesub" in a["name"].lower() else 1,
-                    0 if "radio" in a["name"].lower() else 1,
-                    a.get("size", 0),
-                ),
-            )
-            if ranked:
-                return ranked[0]["browser_download_url"], ranked[0]["name"]
-    return None
+        # 1. Prefer Full-Subtitles split zip (.zip.001, .zip.002, ...) or single .zip
+        full_split = sorted(u for u in urls if re.search(r"Full-Subtitles\.zip\.\d+$", u, re.IGNORECASE))
+        if full_split:
+            return full_split
+        full_single = [u for u in urls if re.search(r"Full-Subtitles\.zip$", u, re.IGNORECASE)]
+        if full_single:
+            return [full_single[0]]
+        # 2. Fallback to RadioSub portable split/single zip
+        radio_split = sorted(u for u in urls if re.search(r"RadioSub\.zip\.\d+$", u, re.IGNORECASE))
+        if radio_split:
+            return radio_split
+        radio_single = [u for u in urls if re.search(r"RadioSub.*\.zip$", u, re.IGNORECASE)]
+        if radio_single:
+            return [radio_single[0]]
+    return []
 
 
 def extract_archive(archive: Path, dest: Path) -> None:
@@ -116,7 +132,6 @@ def extract_archive(archive: Path, dest: Path) -> None:
         with zipfile.ZipFile(archive, "r") as zf:
             zf.extractall(dest)
         return
-    # Fallback to 7z if available on Windows/Linux
     seven_zip = shutil.which("7z") or r"C:\Program Files\7-Zip\7z.exe"
     if Path(seven_zip).exists() or shutil.which("7z"):
         subprocess.run([str(seven_zip), "x", str(archive), f"-o{dest}", "-y"], check=True)
@@ -130,6 +145,7 @@ def main() -> int:
     ap.add_argument("--archive-url", type=str, default=None, help="Direct URL to upstream GameSub archive")
     ap.add_argument("--out-dir", type=Path, default=DEFAULT_OUT_DIR)
     ap.add_argument("--with-police", action="store_true", help="Also build resources/police_pack.zip")
+    ap.add_argument("--keep-cache", action="store_true", help="Keep downloaded archive cache after conversion")
     ap.add_argument("--force", action="store_true", help="Re-download/re-convert even if packs exist")
     args = ap.parse_args()
 
@@ -146,25 +162,42 @@ def main() -> int:
         cached_root = CACHE_DIR / "extracted"
         gamesub_dir = find_gamesub_root(cached_root) if cached_root.exists() and not args.force else None
         if gamesub_dir is None:
-            if args.archive_url:
-                url, name = args.archive_url, Path(args.archive_url).name or "upstream.zip"
+            urls = [args.archive_url] if args.archive_url else pick_upstream_urls(DEFAULT_REPOS)
+            if not urls:
+                raise RuntimeError(
+                    "Unable to locate an upstream GameSub archive from GitHub releases. "
+                    "Pass --source-dir <GameSub_dir> or --archive-url <url>."
+                )
+            downloaded_parts: list[Path] = []
+            for url in urls:
+                name = Path(url).name or "upstream.zip"
+                part_path = CACHE_DIR / name
+                if args.force or not part_path.exists():
+                    print(f"[sync] Downloading {url}")
+                    download_file(url, part_path)
+                downloaded_parts.append(part_path)
+
+            if len(downloaded_parts) == 1 and not re.search(r"\.\d+$", downloaded_parts[0].name):
+                archive_path = downloaded_parts[0]
             else:
-                picked = pick_upstream_asset(DEFAULT_REPOS)
-                if picked is None:
-                    raise RuntimeError(
-                        "Unable to locate an upstream GameSub archive from GitHub releases. "
-                        "Pass --source-dir <GameSub_dir> or --archive-url <url>."
-                    )
-                url, name = picked
-            archive_path = CACHE_DIR / name
-            if args.force or not archive_path.exists():
-                print(f"[sync] Downloading upstream pack from {url}")
-                download_file(url, archive_path)
+                merged_name = re.sub(r"\.\d+$", "", downloaded_parts[0].name)
+                if not merged_name.lower().endswith(".zip"):
+                    merged_name += ".zip"
+                archive_path = CACHE_DIR / merged_name
+                if args.force or not archive_path.exists():
+                    print(f"[sync] Joining {len(downloaded_parts)} parts -> {archive_path.name}")
+                    tmp_merged = archive_path.with_suffix(".zip.part")
+                    with tmp_merged.open("wb") as out:
+                        for part in downloaded_parts:
+                            with part.open("rb") as inp:
+                                shutil.copyfileobj(inp, out, 1024 * 1024)
+                    tmp_merged.replace(archive_path)
+
             print(f"[sync] Extracting {archive_path.name}...")
             extract_archive(archive_path, cached_root)
             gamesub_dir = find_gamesub_root(cached_root)
             if gamesub_dir is None:
-                raise FileNotFoundError(f"Downloaded archive {name} does not contain GameSub packs")
+                raise FileNotFoundError(f"Downloaded archive {archive_path.name} does not contain GameSub packs")
 
     print(f"[sync] Converting base packs from {gamesub_dir} -> {args.out_dir}")
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -180,6 +213,9 @@ def main() -> int:
             [sys.executable, str(ROOT_DIR / "tools" / "build_police_pack.py"), str(gamesub_dir), str(police_out)],
             check=True,
         )
+    if args.source_dir is None and not args.keep_cache and CACHE_DIR.exists():
+        print(f"[sync] Cleaning temporary cache {CACHE_DIR}")
+        shutil.rmtree(CACHE_DIR, ignore_errors=True)
     return 0
 
 
