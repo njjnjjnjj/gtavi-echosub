@@ -385,14 +385,14 @@ class TvSubtitleActivity : ComponentActivity() {
             }
         }
         section(display, "画面实测")
-        testOverlayRow = row(display, "屏幕实测字幕", "全屏展示 16:9 线框与三组独立字幕，演示 15 秒电台切换、歌词滚动与警方播报动态效果；按任意键退出。")
+        testOverlayRow = row(display, "屏幕实测字幕", "全屏预览字幕位置与切换效果，按任意键退出。")
         testOverlayRow.setOnClickListener {
             sounds.playConfirm()
             showFullscreenPreview()
         }
 
         section(display, "通用设置")
-        language = row(display, "字幕语言", "所有字幕区域共用的语言模式：中文、原文、双语同行或双语上下行。") {
+        language = row(display, "字幕语言", "所有字幕共用：仅中文、仅原文或双语。") {
             CaptionAppearance.changeMode(this, it)
         }
         fun style(option: Option, title: String, hint: String) {
@@ -400,59 +400,79 @@ class TvSubtitleActivity : ComponentActivity() {
                 CaptionAppearance.changeOption(this, option, it)
             }
         }
-        style(Option.TEXT_COLOR, "通用文字颜色", "各模块字体颜色设为「跟随通用」时使用的默认颜色。")
-        style(Option.GAP, "行距", "双语上下行显示时，中文与下方原文之间的距离。")
-        style(Option.SOURCE_SIZE, "原文字号比例", "双语上下行显示时，按中文字号百分比调整下方原文大小。")
-        offset = row(display, "HDMI 时间偏移", "每次调整 50 ms（±500 ms），正值延后，负值提前，对所有识别通道生效。") {
+        style(Option.TEXT_COLOR, "通用文字颜色", "未单独改色时，所有字幕统一使用此颜色。")
+        style(Option.GAP, "行距", "双语上下排列时，中文与原文之间的间距。")
+        style(Option.SOURCE_SIZE, "原文字号比例", "双语上下排列时，原文相对中文的大小。")
+        offset = row(display, "HDMI 时间偏移", "调整字幕与画面同步，正值延后、负值提前。") {
             CaptionAppearance.adjustOffset(this, it * 50)
         }
 
-        section(display, "NPC 对话区（主字幕）")
-        npcEnabledRow = row(display, "是否启用", "开启或关闭主字幕区的路人对话字幕显示。") {
+        section(display, "NPC 对话")
+        npcEnabledRow = row(display, "是否启用", "显示路人与过场对话字幕。") {
             CaptionAppearance.toggleNpcEnabled(this)
         }.apply { isToggle = true }
-        layoutRow = row(display, "字幕布局", "选择主字幕显示在屏幕底部，或上方罗盘下方区域。") {
+        layoutRow = row(display, "字幕布局", "显示在屏幕底部，或上方罗盘下方。") {
             CaptionAppearance.changeLayout(this, it)
         }
-        margin = row(display, "距底部高度", "左右键微调主字幕边距，每次移动 8 dp。") {
+        margin = row(display, "距底部高度", "调整字幕离屏幕边缘的高度。") {
             CaptionAppearance.adjustMargin(this, it * 8)
         }
-        alignment = row(display, "水平对齐", "选择主字幕居左、居中或居右，保留屏幕两侧安全边距。") {
+        alignment = row(display, "水平对齐", "调整字幕居左、居中或居右。") {
             CaptionAppearance.changeAlignment(this, it)
         }
-        size = row(display, "字号", "调整主字幕大小，长句会根据可用宽度自动缩小。") {
+        size = row(display, "字号", "调整对话字幕的文字大小。") {
             CaptionAppearance.changeSize(this, it)
         }
-        style(Option.NPC_COLOR, "字体颜色", "单独设置对话字幕颜色，默认跟随通用文字颜色。")
-        style(Option.OUTLINE, "文字描边", "调整黑色描边粗细，浅色画面下可加粗提升对比度。")
-        style(Option.SHADOW, "文字阴影", "调整文字下方的阴影强度。")
-        style(Option.BACKGROUND, "背景颜色", "为主字幕添加底色；选择关闭可完全透出游戏画面。")
-        style(Option.OPACITY, "背景不透明度", "数值越高透出的画面越少，100% 为纯色背景。")
+        style(Option.NPC_COLOR, "字体颜色", "单独设置对话字幕颜色。")
+        style(Option.OUTLINE, "文字描边", "加重黑边，浅色画面下更清晰。")
+        style(Option.SHADOW, "文字阴影", "调整文字背后的阴影深浅。")
+        style(Option.BACKGROUND, "背景颜色", "为字幕加上底色，关闭则直接透明叠加。")
+        style(Option.OPACITY, "背景不透明度", "数值越高，底色越遮挡后方画面。")
 
-        section(display, "电台与音乐区（右侧歌词流）")
-        radioEnabledRow = row(display, "是否启用", "开启或关闭屏幕右侧独立电台与音乐歌词流。") {
+        section(display, "电台与音乐")
+        radioEnabledRow = row(display, "是否启用", "在屏幕右侧显示电台节目与歌词。") {
             CaptionAppearance.toggleRadioEnabled(this)
         }.apply { isToggle = true }
-        musicMatchRow = row(display, "音乐匹配所属电台", "开启时播放歌曲优先匹配对应 GTA VI 电台图标；关闭则使用通用音乐图标与歌手名。") {
+        musicMatchRow = row(display, "音乐匹配所属电台", "开启时显示歌曲所属电台图标，关闭则显示通用音符。") {
             CaptionAppearance.toggleMusicMatchStation(this)
         }.apply { isToggle = true }
-        radioSizeRow = row(display, "字号", "单独调整右侧歌词流的整体文字大小。") {
+        radioSizeRow = row(display, "字号", "调整右侧歌词与电台名称的文字大小。") {
             CaptionAppearance.changeRadioSize(this, it)
         }
-        style(Option.RADIO_COLOR, "电台字体颜色", "单独设置电台节目的字体颜色，默认跟随通用文字颜色。")
-        style(Option.MUSIC_COLOR, "音乐字体颜色", "单独设置歌曲歌词的字体颜色，默认跟随通用文字颜色。")
-        style(Option.RADIO_BG_OPACITY, "背景透明度", "调节右侧歌词流暗色渐变底板的透明度，关闭则仅保留文字与台标。")
+        style(Option.RADIO_COLOR, "电台字体颜色", "单独设置电台说话时的文字颜色。")
+        style(Option.MUSIC_COLOR, "音乐字体颜色", "单独设置播放歌曲时的歌词颜色。")
+        style(Option.RADIO_BG_OPACITY, "背景透明度", "调整右侧渐变底色的透明度。")
 
-        section(display, "警方无线电区（左上角卡片）")
-        policeEnabledRow = row(display, "是否启用", "开启或关闭左上角警用频道识别与卡片显示（需已导入警用扩展包）。") {
-            CaptionAppearance.togglePoliceEnabled(this)
-        }.apply { isToggle = true }
-        policeSizeRow = row(display, "卡片大小", "默认「标准（不侵入）」严格限制在上方留白内不遮挡游戏提示框；「大号」提供更醒目的远距离阅读尺寸。") {
+        section(display, "警方无线电")
+        policeEnabledRow = row(display, "是否启用", "在屏幕左上角显示警用频道播报。") {
+            if (PolicePackImporter(this).isInstalled()) {
+                CaptionAppearance.togglePoliceEnabled(this)
+            } else {
+                message = "请先在「系统 → 警用电台扩展包」导入。"
+            }
+        }.apply {
+            isToggle = true
+            onStep = {
+                if (PolicePackImporter(this@TvSubtitleActivity).isInstalled()) {
+                    sounds.playTick()
+                } else {
+                    sounds.playBack()
+                }
+            }
+        }
+        details[policeEnabledRow] = {
+            if (PolicePackImporter(this).isInstalled()) {
+                "在屏幕左上角显示警用频道播报。"
+            } else {
+                "未导入警用扩展包，暂不可用。"
+            }
+        }
+        policeSizeRow = row(display, "卡片大小", "「标准」刚好避开游戏左上角提示；「大号」字更大，但可能遮挡下方游戏提示。") {
             CaptionAppearance.changePoliceSize(this, it)
         }
-        style(Option.POLICE_COLOR, "字体颜色", "单独设置卡片正文颜色，默认跟随通用文字颜色。")
-        style(Option.POLICE_BG_OPACITY, "背景透明度", "仅调整卡片背景透明度，边框与文字始终保持清晰不透明。")
-        style(Option.POLICE_HOLD_MS, "最短停留", "防止短促播报一闪而过；设为关闭则随语音结束立即消隐。")
+        style(Option.POLICE_COLOR, "字体颜色", "单独设置警用播报的文字颜色。")
+        style(Option.POLICE_BG_OPACITY, "背景透明度", "仅调整卡片底色透明度，边框和文字保持清晰。")
+        style(Option.POLICE_HOLD_MS, "最短停留", "避免短播报一闪而过，关闭则随语音结束消失。")
         section(service, "EchoSub")
         start = row(service, "启动 EchoSub", "开启声音识别并切回所选 HDMI 画面。更换接口后请再次启动。")
         start.setOnClickListener { sounds.playConfirm(); prepareStart() }
@@ -478,25 +498,23 @@ class TvSubtitleActivity : ComponentActivity() {
             button.layoutParams = LinearLayout.LayoutParams(0, px(38), 1f)
         }
         val version = packageManager.getPackageInfo(packageName, 0).versionName
-        policeRow = row(system, "警用电台扩展包", "可选扩展包（约 2.1 GB）。支持通过 U 盘导入或局域网网页上传 police_pack.zip。")
+        policeRow = row(system, "警用电台扩展包", "可选扩展（约 2.1 GB），支持 U 盘或网页上传导入。")
         policeRow.setOnClickListener { sounds.playConfirm(); switchPage(Menu.POLICE) }
         row(
             system,
             "关于 EchoSub",
-            "EchoSub TV   v$version\n包名：$packageName\n\n" +
-                "在电视本地识别 HDMI 游戏音频，显示同步双语字幕与右侧电台歌词流。\n" +
-                "基于上游开源项目独立维护，遵循 GNU GPL-3.0 协议开源。"
+            "EchoSub TV   v$version\n\n在电视本地识别 HDMI 游戏声音，显示同步双语字幕。"
         )
-        licensesRow = row(system, "开源许可与致谢", "查看 GNU GPL-3.0 协议、上游项目致谢、内置字体 OFL 1.1 及第三方组件许可。")
+        licensesRow = row(system, "开源许可与致谢", "查看开源协议、上游致谢与字体授权。")
         licensesRow.setOnClickListener { sounds.playConfirm(); switchPage(Menu.LICENSES) }
         section(system, "交互与引导")
-        soundRow = row(system, "界面提示音", "开启或关闭遥控器移动与确认提示音。不影响 HDMI 声音识别。") {
+        soundRow = row(system, "界面提示音", "开关遥控器操作音效，不影响游戏声音识别。") {
             TvUiSounds.toggle(prefs)
         }.apply { isToggle = true }
-        indicatorRow = row(system, "工作状态角标", "在后台识别时，于屏幕右下角显示 ES 小型工作角标。") {
+        indicatorRow = row(system, "工作状态角标", "识别时在右下角显示 ES 小图标。") {
             TvSubtitleService.toggleIndicator(prefs)
         }.apply { isToggle = true }
-        rerunGuide = row(system, "重新运行首次引导", "重新逐项引导设置无障碍服务、字幕语言、位置与背景。")
+        rerunGuide = row(system, "重新运行首次引导", "重新设置权限、字幕语言和外观。")
         section(system, "设备")
         val info = row(system, "系统信息", "")
         val debug = row(system, "ADB 调试信息", "")
@@ -1471,8 +1489,15 @@ class TvSubtitleActivity : ComponentActivity() {
         musicMatchRow.toggleChecked = settings.musicMatchStation
         musicMatchRow.value = if (settings.musicMatchStation) "开启" else "关闭"
         radioSizeRow.value = "${settings.radioSize.label}    ${settings.radioSize.ordinal + 1} / ${CaptionAppearance.StreamSize.values().size}"
-        policeEnabledRow.toggleChecked = settings.policeEnabled
-        policeEnabledRow.value = if (settings.policeEnabled) "开启" else "关闭"
+        val policeInstalled = PolicePackImporter(this).isInstalled()
+        val effectivePolice = policeInstalled && settings.policeEnabled
+        policeEnabledRow.optionDisabled = !policeInstalled
+        policeEnabledRow.toggleChecked = effectivePolice
+        policeEnabledRow.value = when {
+            !policeInstalled -> "未导入"
+            effectivePolice -> "开启"
+            else -> "关闭"
+        }
         policeSizeRow.value = "${settings.policeSize.label}    ${settings.policeSize.ordinal + 1} / ${CaptionAppearance.PoliceCardSize.values().size}"
         offset.value = "${if (settings.offsetMs > 0) "+" else ""}${settings.offsetMs} ms"
 
@@ -1486,7 +1511,7 @@ class TvSubtitleActivity : ComponentActivity() {
         musicMatchRow.visibility = radioVis
         radioSizeRow.visibility = radioVis
 
-        val policeVis = if (settings.policeEnabled) View.VISIBLE else View.GONE
+        val policeVis = if (effectivePolice) View.VISIBLE else View.GONE
         policeSizeRow.visibility = policeVis
         val soundOn = TvUiSounds.isEnabled(prefs)
         soundRow.toggleChecked = soundOn
@@ -1494,7 +1519,6 @@ class TvSubtitleActivity : ComponentActivity() {
         val indicatorOn = TvSubtitleService.isIndicatorEnabled(prefs)
         indicatorRow.toggleChecked = indicatorOn
         indicatorRow.value = if (indicatorOn) "开启" else "关闭"
-        val policeInstalled = PolicePackImporter(this).isInstalled()
         policeRow.value = if (policeInstalled) "已安装" else "未安装（可选）"
         policeLanRow.text = if (uploadServer?.isRunning == true) "关闭局域网网页上传" else "开启局域网网页上传"
         policeRemoveRow.visibility = if (policeInstalled) View.VISIBLE else View.GONE
@@ -1529,7 +1553,8 @@ class TvSubtitleActivity : ComponentActivity() {
                 state == Status.DISCONNECTED -> "无障碍服务未连接，按确认将自动前往授权。"
                 else -> "无障碍服务已就绪，按确认启动并切入 HDMI 画面。"
             }
-            focused === policeRow -> if (policeInstalled) "当前状态：已安装（约 2.1 GB）" else "当前状态：未安装（可选扩展）"
+            focused === policeRow -> if (policeInstalled) "当前状态：已安装（约 2.1 GB）" else "当前状态：未安装（可选）"
+            focused === policeEnabledRow && !policeInstalled -> "请先在「系统 → 警用电台扩展包」导入。"
             focused != null && focused.isAdjustable && focused.value.isNotBlank() ->
                 "当前设置：${focused.value.replace(Regex("\\s{2,}"), " · ")}"
             TvSubtitleService.running && TvMode.read(prefs) == TvMode.HDMI ->
@@ -1571,7 +1596,7 @@ class TvSubtitleActivity : ComponentActivity() {
                 Option.NPC_COLOR, Option.OUTLINE, Option.SHADOW, Option.BACKGROUND -> settings.npcEnabled
                 Option.OPACITY -> settings.npcEnabled && settings.value(Option.BACKGROUND) != 0
                 Option.RADIO_COLOR, Option.MUSIC_COLOR, Option.RADIO_BG_OPACITY -> settings.radioEnabled
-                Option.POLICE_COLOR, Option.POLICE_BG_OPACITY, Option.POLICE_HOLD_MS -> settings.policeEnabled
+                Option.POLICE_COLOR, Option.POLICE_BG_OPACITY, Option.POLICE_HOLD_MS -> effectivePolice
                 else -> true
             }
             item.visibility = if (visible) View.VISIBLE else View.GONE
@@ -1600,7 +1625,8 @@ class TvSubtitleActivity : ComponentActivity() {
         preview.update(
             settings = settings,
             previewMusicSample = focusedRow === musicMatchRow,
-            activeRegion = activeRegion
+            activeRegion = activeRegion,
+            policeAvailable = policeInstalled
         )
     }
 

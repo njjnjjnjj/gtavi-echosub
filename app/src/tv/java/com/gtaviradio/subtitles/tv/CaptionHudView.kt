@@ -117,7 +117,8 @@ internal class CaptionHudView(context: Context) : View(context) {
     fun update(
         settings: CaptionAppearance,
         previewMusicSample: Boolean = false,
-        activeRegion: PreviewFocusRegion = PreviewFocusRegion.NONE
+        activeRegion: PreviewFocusRegion = PreviewFocusRegion.NONE,
+        policeAvailable: Boolean = true
     ) {
         if (demoActive) return
         activeFocusRegion = activeRegion
@@ -127,7 +128,7 @@ internal class CaptionHudView(context: Context) : View(context) {
             settings = settings,
             npcCue = sampleNpc,
             radioCue = radioCue,
-            policeCue = samplePolice,
+            policeCue = if (policeAvailable) samplePolice else null,
             animateRadio = false
         )
     }

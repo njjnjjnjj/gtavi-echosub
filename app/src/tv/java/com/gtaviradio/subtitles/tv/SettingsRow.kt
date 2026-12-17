@@ -24,6 +24,7 @@ internal class SettingsRow(
     val isAdjustable: Boolean get() = adjust != null
     var isToggle = false
     var toggleChecked = false
+    var optionDisabled = false
     var onStep: (() -> Unit)? = null
     var value = ""
         set(newValue) {
@@ -71,7 +72,12 @@ internal class SettingsRow(
 
     override fun onDraw(canvas: Canvas) {
         val active = isSelected || isFocused || isPressed
-        val color = if (active) 0xff221a29.toInt() else 0xfff3eaf5.toInt()
+        val color = when {
+            optionDisabled && active -> 0x99221a29.toInt()
+            optionDisabled -> 0x66f3eaf5.toInt()
+            active -> 0xff221a29.toInt()
+            else -> 0xfff3eaf5.toInt()
+        }
         if (currentTextColor != color) setTextColor(color)
         if (active) {
             ink.style = Paint.Style.FILL
@@ -102,14 +108,22 @@ internal class SettingsRow(
             val pillLeft = end - pillW
             val pillTop = y - pillH / 2f
             canvas.drawText(value, pillLeft - textSize * 0.65f, y - (ink.ascent() + ink.descent()) / 2f, ink)
-            ink.color = if (toggleChecked) 0xffff7eb3.toInt() else 0x44ffffff
+            ink.color = when {
+                optionDisabled -> 0x26ffffff
+                toggleChecked -> 0xffff7eb3.toInt()
+                else -> 0x44ffffff
+            }
             canvas.drawRoundRect(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH, pillH / 2f, pillH / 2f, ink)
             ink.style = Paint.Style.STROKE
             ink.strokeWidth = maxOf(1f, textSize * 0.07f)
-            ink.color = if (toggleChecked) 0x88ffffff.toInt() else 0x66ffffff
+            ink.color = when {
+                optionDisabled -> 0x38ffffff
+                toggleChecked -> 0x88ffffff.toInt()
+                else -> 0x66ffffff
+            }
             canvas.drawRoundRect(pillLeft, pillTop, pillLeft + pillW, pillTop + pillH, pillH / 2f, pillH / 2f, ink)
             ink.style = Paint.Style.FILL
-            ink.color = Color.WHITE
+            ink.color = if (optionDisabled) 0x88ffffff.toInt() else Color.WHITE
             val knobR = pillH * 0.36f
             val knobX = if (toggleChecked) pillLeft + pillW - pillH / 2f else pillLeft + pillH / 2f
             canvas.drawCircle(knobX, y, knobR, ink)
