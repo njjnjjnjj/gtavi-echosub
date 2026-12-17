@@ -99,7 +99,8 @@ final class CaptionAppearance {
         POLICE_HOLD_MS("police_hold_ms", 2, "关闭 2秒 4秒 6秒 8秒", 0, 2000, 4000, 6000, 8000),
         RADIO_HOLD_MS("radio_hold_ms", 1, "5秒 8.5秒 12秒", 5000, 8500, 12000),
         SAFE_MARGIN("safe_margin_pct", 0, "关闭 1% 2% 3% 4% 5%", 0, 1, 2, 3, 4, 5),
-        SENSITIVITY("sensitivity_level", 2, "省电 均衡 极限", 0, 1, 2);
+        SENSITIVITY("sensitivity_level", 2, "省电 均衡 极限", 0, 1, 2),
+        HDMI_GAIN("hdmi_gain_x10", 0, "1.0x 1.5x 2.0x 3.0x", 10, 15, 20, 30);
 
         final String key;
         final int defaultIndex;
@@ -158,9 +159,11 @@ final class CaptionAppearance {
     final StreamSize radioSize;
     final PoliceCardSize policeSize;
     final boolean npcEnabled;
+    final boolean showSpeaker;
     final boolean radioEnabled;
     final boolean musicMatchStation;
     final boolean policeEnabled;
+    final boolean oledProtection;
     final int bottomMarginDp;
     final int topMarginDp;
     final int offsetMs;
@@ -193,6 +196,14 @@ final class CaptionAppearance {
         return value(Option.SENSITIVITY);
     }
 
+    float hdmiGain() {
+        return value(Option.HDMI_GAIN) / 10f;
+    }
+
+    int hdmiGainX10() {
+        return value(Option.HDMI_GAIN);
+    }
+
     private CaptionAppearance(
             SharedPreferences prefs,
             CaptionMode mode,
@@ -200,9 +211,11 @@ final class CaptionAppearance {
             StreamSize radioSize,
             PoliceCardSize policeSize,
             boolean npcEnabled,
+            boolean showSpeaker,
             boolean radioEnabled,
             boolean musicMatchStation,
             boolean policeEnabled,
+            boolean oledProtection,
             int bottomMarginDp,
             int topMarginDp,
             int offsetMs,
@@ -216,9 +229,11 @@ final class CaptionAppearance {
         this.radioSize = radioSize;
         this.policeSize = policeSize;
         this.npcEnabled = npcEnabled;
+        this.showSpeaker = showSpeaker;
         this.radioEnabled = radioEnabled;
         this.musicMatchStation = musicMatchStation;
         this.policeEnabled = policeEnabled;
+        this.oledProtection = oledProtection;
         this.bottomMarginDp = bottomMarginDp;
         this.topMarginDp = topMarginDp;
         this.offsetMs = offsetMs;
@@ -238,9 +253,11 @@ final class CaptionAppearance {
                 StreamSize.values()[radioSz],
                 PoliceCardSize.values()[policeSz],
                 prefs.getBoolean("npc_enabled", true),
+                prefs.getBoolean("show_speaker", true),
                 prefs.getBoolean("radio_enabled", true),
                 prefs.getBoolean("music_match_station", true),
                 prefs.getBoolean("police_enabled", true),
+                prefs.getBoolean("oled_protection", false),
                 Math.max(0, Math.min(160, prefs.getInt("bottom_margin_dp", DEFAULT_BOTTOM_MARGIN_DP))),
                 Math.max(0, Math.min(160, prefs.getInt("top_margin_dp", DEFAULT_TOP_MARGIN_DP))),
                 Math.max(-500, Math.min(500, prefs.getInt("offset_ms", 0))),
@@ -280,6 +297,14 @@ final class CaptionAppearance {
         preferences(context).edit().putBoolean("npc_enabled", !read(context).npcEnabled).apply();
     }
 
+    static void toggleShowSpeaker(Context context) {
+        preferences(context).edit().putBoolean("show_speaker", !read(context).showSpeaker).apply();
+    }
+
+    static void toggleOledProtection(Context context) {
+        preferences(context).edit().putBoolean("oled_protection", !read(context).oledProtection).apply();
+    }
+
     static void toggleRadioEnabled(Context context) {
         preferences(context).edit().putBoolean("radio_enabled", !read(context).radioEnabled).apply();
     }
@@ -309,8 +334,9 @@ final class CaptionAppearance {
                 .remove("multi_group_mode").remove("multi_group_priority")
                 .remove("caption_mode").remove("size")
                 .remove("radio_size").remove("police_size")
-                .remove("npc_enabled").remove("radio_enabled")
-                .remove("music_match_station").remove("police_enabled")
+                .remove("npc_enabled").remove("show_speaker").remove("radio_enabled")
+                .remove("music_match_station").remove("police_enabled").remove("oled_protection")
+                .remove("appearance_preset")
                 .remove("bottom_margin_dp").remove("top_margin_dp").remove("offset_ms").apply();
     }
 
@@ -336,6 +362,14 @@ final class CaptionAppearance {
 
     static void setNpcEnabled(Context context, boolean enabled) {
         preferences(context).edit().putBoolean("npc_enabled", enabled).apply();
+    }
+
+    static void setShowSpeaker(Context context, boolean enabled) {
+        preferences(context).edit().putBoolean("show_speaker", enabled).apply();
+    }
+
+    static void setOledProtection(Context context, boolean enabled) {
+        preferences(context).edit().putBoolean("oled_protection", enabled).apply();
     }
 
     static void setRadioEnabled(Context context, boolean enabled) {

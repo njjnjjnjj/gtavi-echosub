@@ -97,7 +97,7 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
                 val initialAppearance = cachedAppearance
                 val hasPol = packs.any { it.id == "police" }
                 controller.updateSettings(SubtitleSettings(
-                    micGain = 1f,
+                    micGain = initialAppearance.hdmiGain(),
                     syncOffsetMs = -initialAppearance.offsetMs,
                     enablePolice = hasPol && initialAppearance.policeEnabled,
                     policeMinHoldSec = initialAppearance.policeMinHoldSec(),
@@ -114,8 +114,10 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
             var syncedPoliceEnabled = initialSynced.policeEnabled
             var syncedPoliceHoldSec = initialSynced.policeMinHoldSec()
             var syncedSensitivity = initialSynced.sensitivityCode()
+            var syncedGainX10 = initialSynced.hdmiGainX10()
             controller.uiState.map { state ->
                 check(state.engineState != EngineState.ERROR) { state.statusMessage }
+                TvSubtitleService.liveLevelDb = state.levelDb
                 if (state.captureAlert != lastCaptureAlert) {
                     lastCaptureAlert = state.captureAlert
                     onAlert(state.captureAlert)
@@ -137,14 +139,16 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
                 if (appearance.offsetMs != syncedOffsetMs ||
                     appearance.policeEnabled != syncedPoliceEnabled ||
                     appearance.policeMinHoldSec() != syncedPoliceHoldSec ||
-                    appearance.sensitivityCode() != syncedSensitivity
+                    appearance.sensitivityCode() != syncedSensitivity ||
+                    appearance.hdmiGainX10() != syncedGainX10
                 ) {
                     syncedOffsetMs = appearance.offsetMs
                     syncedPoliceEnabled = appearance.policeEnabled
                     syncedPoliceHoldSec = appearance.policeMinHoldSec()
                     syncedSensitivity = appearance.sensitivityCode()
+                    syncedGainX10 = appearance.hdmiGainX10()
                     controller.updateSettings(SubtitleSettings(
-                        micGain = 1f,
+                        micGain = appearance.hdmiGain(),
                         syncOffsetMs = -syncedOffsetMs,
                         enablePolice = hasPolicePack && syncedPoliceEnabled,
                         policeMinHoldSec = syncedPoliceHoldSec,
@@ -154,9 +158,15 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
                 var main = TvCaption("")
                 var radioStream = TvCaption("")
                 if (locked) {
+                    val primaryIsStream = state.packId == "radio" || state.packId == "music"
                     val station = state.stationName.takeUnless { it == state.trackTitle }.orEmpty()
+                    val primaryTag = when {
+                        primaryIsStream -> station
+                        state.packId != "police" && appearance.showSpeaker && state.speaker.isNotBlank() -> state.speaker.trim()
+                        else -> ""
+                    }
                     val primary = TvCaption.of(state.zhText, state.srcText)
-                        .tagged(state.packId, station)
+                        .tagged(state.packId, primaryTag)
                         .withMeta(state.stationZh, state.stationEn, state.trackCategory, state.trackTitle)
                     val hasBg = state.packId != "police" && state.bgPackId.isNotEmpty() &&
                         (state.bgZhText.isNotBlank() || state.bgSrcText.isNotBlank())
@@ -169,7 +179,6 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
                         TvCaption("")
                     }
 
-                    val primaryIsStream = state.packId == "radio" || state.packId == "music"
                     val bgIsStream = state.packId != "police" && (state.bgPackId == "radio" || state.bgPackId == "music")
                     if (appearance.radioEnabled) {
                         val primaryHeaderOnly = if (primaryIsStream) {

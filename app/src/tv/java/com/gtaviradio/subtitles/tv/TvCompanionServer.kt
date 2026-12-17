@@ -91,21 +91,18 @@ internal object TvCompanionServer {
                     writeResponse(output, 200, "OK", "application/json; charset=utf-8", payload)
                 }
                 method == "POST" && path == "/api/settings" -> {
-                    val contentLength = headers.firstOrNull {
-                        it.startsWith("Content-Length:", ignoreCase = true)
-                    }?.substringAfter(':')?.trim()?.toIntOrNull()?.coerceIn(0, 16 * 1024) ?: 0
-                    val bodyBytes = ByteArray(contentLength)
-                    var read = 0
-                    while (read < contentLength) {
-                        val n = input.read(bodyBytes, read, contentLength - read)
-                        if (n <= 0) break
-                        read += n
-                    }
-                    runCatching {
-                        applySettingsJson(context, JSONObject(String(bodyBytes, 0, read, Charsets.UTF_8)))
-                    }
+                    val body = readBodyJson(input, headers)
+                    if (body != null) applySettingsJson(context, body)
                     val payload = buildStateJson(context).toString().toByteArray()
                     writeResponse(output, 200, "OK", "application/json; charset=utf-8", payload)
+                }
+                method == "POST" && path == "/api/control" -> {
+                    val body = readBodyJson(input, headers)
+                    val note = if (body != null) handleControlJson(context, body) else ""
+                    val stateJson = buildStateJson(context).apply {
+                        if (note.isNotEmpty()) put("controlMessage", note)
+                    }
+                    writeResponse(output, 200, "OK", "application/json; charset=utf-8", stateJson.toString().toByteArray())
                 }
                 else -> {
                     writeResponse(output, 404, "Not Found", "text/plain; charset=utf-8", "Not Found".toByteArray())
@@ -114,9 +111,63 @@ internal object TvCompanionServer {
         }
     }
 
+    private fun readBodyJson(input: InputStream, headers: List<String>): JSONObject? {
+        val contentLength = headers.firstOrNull {
+            it.startsWith("Content-Length:", ignoreCase = true)
+        }?.substringAfter(':')?.trim()?.toIntOrNull()?.coerceIn(0, 16 * 1024) ?: 0
+        val bodyBytes = ByteArray(contentLength)
+        var read = 0
+        while (read < contentLength) {
+            val n = input.read(bodyBytes, read, contentLength - read)
+            if (n <= 0) break
+            read += n
+        }
+        return runCatching { JSONObject(String(bodyBytes, 0, read, Charsets.UTF_8)) }.getOrNull()
+    }
+
+    private fun handleControlJson(context: Context, json: JSONObject): String {
+        val action = json.optString("action", "")
+        val inputKey = json.optString("inputKey", "").ifBlank { null }
+        return when (action) {
+            "start" -> {
+                val ok = TvSubtitleService.startForInput(context, inputKey, switchSource = true)
+                if (ok) "已启动并切入所选 HDMI" else "启动失败：请确认无障碍与录音权限已就绪且 HDMI 已连接"
+            }
+            "stop" -> {
+                TvSubtitleService.stop(context)
+                "已停止 EchoSub"
+            }
+            "selectInput" -> {
+                if (inputKey != null) {
+                    HdmiInput.saveLastInputKey(TvMode.preferences(context), inputKey)
+                    if (TvSubtitleService.running) {
+                        TvSubtitleService.startForInput(context, inputKey, switchSource = true)
+                    }
+                    "已切换目标 HDMI 信号源"
+                } else ""
+            }
+            "clearHistory" -> {
+                CaptionHistory.clear()
+                "已清空台词历史"
+            }
+            else -> ""
+        }
+    }
+
     private fun buildStateJson(context: Context): JSONObject {
         val appearance = CaptionAppearance.read(context)
         val prefs = TvMode.preferences(context)
+        val inputs = HdmiInput.list(context)
+        val selected = HdmiInput.preferred(inputs, HdmiInput.lastInputKey(prefs), HdmiInput.active(context), HdmiInput.profile?.port)
+        val inputsArray = JSONArray()
+        for (inp in inputs) {
+            inputsArray.put(JSONObject().apply {
+                put("key", inp.key)
+                put("label", inp.label)
+                put("connected", inp.connected)
+                put("unavailable", inp.unavailable)
+            })
+        }
         val historyArray = JSONArray()
         for (entry in CaptionHistory.snapshot()) {
             historyArray.put(JSONObject().apply {
@@ -130,12 +181,18 @@ internal object TvCompanionServer {
         return JSONObject().apply {
             put("running", TvSubtitleService.running)
             put("hdmiStatus", prefs.getString(TvSubtitleService.KEY_HDMI, "待命中").orEmpty())
+            put("levelDb", TvSubtitleService.liveLevelDb.toDouble())
+            put("selectedInputKey", selected?.key ?: "")
+            put("inputs", inputsArray)
             put("offsetMs", appearance.offsetMs)
             put("npcEnabled", appearance.npcEnabled)
+            put("showSpeaker", appearance.showSpeaker)
             put("radioEnabled", appearance.radioEnabled)
             put("policeEnabled", appearance.policeEnabled)
+            put("oledProtection", appearance.oledProtection)
             put("mode", appearance.mode.ordinal)
             put("sensitivity", appearance.sensitivityCode())
+            put("hdmiGainX10", appearance.hdmiGainX10())
             put("safeMarginPct", appearance.safeMarginPct())
             put("history", historyArray)
         }
@@ -148,11 +205,17 @@ internal object TvCompanionServer {
         if (json.has("npcEnabled")) {
             CaptionAppearance.setNpcEnabled(context, json.optBoolean("npcEnabled", true))
         }
+        if (json.has("showSpeaker")) {
+            CaptionAppearance.setShowSpeaker(context, json.optBoolean("showSpeaker", true))
+        }
         if (json.has("radioEnabled")) {
             CaptionAppearance.setRadioEnabled(context, json.optBoolean("radioEnabled", true))
         }
         if (json.has("policeEnabled")) {
             CaptionAppearance.setPoliceEnabled(context, json.optBoolean("policeEnabled", true))
+        }
+        if (json.has("oledProtection")) {
+            CaptionAppearance.setOledProtection(context, json.optBoolean("oledProtection", false))
         }
         if (json.has("mode")) {
             val ord = json.optInt("mode", CaptionMode.CHINESE.ordinal)
@@ -160,6 +223,9 @@ internal object TvCompanionServer {
         }
         if (json.has("sensitivity")) {
             CaptionAppearance.setOptionValue(context, CaptionAppearance.Option.SENSITIVITY, json.optInt("sensitivity", 2))
+        }
+        if (json.has("hdmiGainX10")) {
+            CaptionAppearance.setOptionValue(context, CaptionAppearance.Option.HDMI_GAIN, json.optInt("hdmiGainX10", 10))
         }
         if (json.has("safeMarginPct")) {
             CaptionAppearance.setOptionValue(context, CaptionAppearance.Option.SAFE_MARGIN, json.optInt("safeMarginPct", 0))
@@ -210,13 +276,17 @@ internal object TvCompanionServer {
             .wrap{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
             .card{background:var(--card);border:1px solid rgba(255,136,180,.28);border-radius:14px;padding:16px}
             h1{margin:0 0 6px;font-size:19px}
-            h2{margin:0 0 12px;font-size:15px;color:var(--accent)}
+            h2{margin:0 0 12px;font-size:15px;color:var(--accent);display:flex;align-items:center;justify-content:space-between}
             .status{font-size:13px;color:var(--sub)}
+            .meter{height:6px;background:rgba(255,255,255,.1);border-radius:999px;overflow:hidden;margin-top:8px}
+            .meter>div{height:100%;width:0%;background:linear-gradient(90deg,#7c5cff,#ff88b4);transition:width .25s}
             .row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.07)}
             .row:last-child{border-bottom:0}
             .btns{display:flex;gap:8px;flex-wrap:wrap}
             button{border:0;border-radius:8px;padding:8px 12px;background:#3a2448;color:var(--text);font-size:14px;font-weight:600;cursor:pointer}
             button.on{background:var(--accent);color:#201129}
+            button.danger{background:#5c2438;color:#ffd0df}
+            button.sm{padding:5px 10px;font-size:12px}
             input[type=range]{width:100%;accent-color:var(--accent)}
             select{background:#3a2448;color:var(--text);border:1px solid rgba(255,136,180,.35);border-radius:8px;padding:6px 10px;font-size:14px}
             .hist{display:flex;flex-direction:column;gap:10px;max-height:360px;overflow-y:auto}
@@ -224,6 +294,7 @@ internal object TvCompanionServer {
             .tag{font-size:11px;color:var(--accent);font-weight:700;margin-bottom:4px}
             .zh{font-size:15px;line-height:1.45}
             .src{font-size:12px;color:var(--sub);margin-top:3px;line-height:1.4}
+            #note{font-size:12px;color:#ffd0df;margin-top:8px;min-height:16px}
           </style>
         </head>
         <body>
@@ -231,6 +302,15 @@ internal object TvCompanionServer {
             <div class="card">
               <h1>EchoSub TV · 手机伴侣</h1>
               <div class="status" id="st">正在连接电视…</div>
+              <div class="meter"><div id="lvlFill"></div></div>
+              <div class="row" style="margin-top:8px">
+                <select id="selInput" onchange="ctrl('selectInput', this.value)"></select>
+                <div class="btns">
+                  <button id="btnStart" class="on" onclick="ctrl('start', document.getElementById('selInput').value)">启动</button>
+                  <button id="btnStop" class="danger" onclick="ctrl('stop')">停止</button>
+                </div>
+              </div>
+              <div id="note"></div>
             </div>
             <div class="card">
               <h2>实时微调（不打断电视画面）</h2>
@@ -244,11 +324,18 @@ internal object TvCompanionServer {
               </div>
               <input id="offRange" type="range" min="-500" max="500" step="25" value="0" onchange="setOffset(Number(this.value))" />
               <div class="row">
-                <span>字幕区域开关</span>
+                <span>字幕区域</span>
                 <div class="btns">
                   <button id="bNpc" onclick="toggle('npcEnabled')">NPC</button>
                   <button id="bRadio" onclick="toggle('radioEnabled')">电台/音乐</button>
                   <button id="bPol" onclick="toggle('policeEnabled')">警方</button>
+                </div>
+              </div>
+              <div class="row">
+                <span>附加显示</span>
+                <div class="btns">
+                  <button id="bSpk" onclick="toggle('showSpeaker')">说话人</button>
+                  <button id="bOled" onclick="toggle('oledProtection')">OLED 防烧屏</button>
                 </div>
               </div>
               <div class="row">
@@ -258,6 +345,15 @@ internal object TvCompanionServer {
                   <option value="1">仅中文</option>
                   <option value="2">仅原文</option>
                   <option value="3">双语同行</option>
+                </select>
+              </div>
+              <div class="row">
+                <span>HDMI 输入增益</span>
+                <select id="selGain" onchange="patch({hdmiGainX10:Number(this.value)})">
+                  <option value="10">1.0x</option>
+                  <option value="15">1.5x</option>
+                  <option value="20">2.0x</option>
+                  <option value="30">3.0x</option>
                 </select>
               </div>
               <div class="row">
@@ -281,22 +377,39 @@ internal object TvCompanionServer {
               </div>
             </div>
             <div class="card">
-              <h2>最近识别台词回看</h2>
+              <h2>最近识别台词回看 <button class="sm" onclick="ctrl('clearHistory')">清空</button></h2>
               <div class="hist" id="hist"><div class="status">暂无识别记录</div></div>
             </div>
           </div>
           <script>
             let cur = {};
+            let lastInputsSig = '';
             const packName = {npc:'NPC 对话', radio:'电台', music:'音乐', police:'警方无线电'};
             function render(d) {
               cur = d;
-              document.getElementById('st').textContent = (d.running ? '运行中 · ' : '待机 · ') + (d.hdmiStatus || '');
+              const db = Math.round(d.levelDb ?? -90);
+              document.getElementById('st').textContent = (d.running ? '运行中 · ' : '待机 · ') + (d.hdmiStatus || '') + (d.running ? ' (' + db + ' dB)' : '');
+              const pct = d.running ? Math.max(0, Math.min(100, Math.round((db + 85) * 100 / 85))) : 0;
+              document.getElementById('lvlFill').style.width = pct + '%';
+              if (d.controlMessage) document.getElementById('note').textContent = d.controlMessage;
+              const selInp = document.getElementById('selInput');
+              const sig = JSON.stringify(d.inputs || []);
+              if (sig !== lastInputsSig) {
+                lastInputsSig = sig;
+                selInp.innerHTML = (d.inputs || []).map(i =>
+                  '<option value="' + esc(i.key) + '">' + esc(i.label) + (i.connected ? ' · 已连接' : (i.unavailable ? ' · 未就绪' : '')) + '</option>'
+                ).join('') || '<option value="">未检测到 HDMI</option>';
+              }
+              if (d.selectedInputKey) selInp.value = d.selectedInputKey;
               document.getElementById('offVal').textContent = (d.offsetMs > 0 ? '+' : '') + d.offsetMs + ' ms';
               document.getElementById('offRange').value = d.offsetMs;
               document.getElementById('bNpc').className = d.npcEnabled ? 'on' : '';
               document.getElementById('bRadio').className = d.radioEnabled ? 'on' : '';
               document.getElementById('bPol').className = d.policeEnabled ? 'on' : '';
+              document.getElementById('bSpk').className = d.showSpeaker ? 'on' : '';
+              document.getElementById('bOled').className = d.oledProtection ? 'on' : '';
               document.getElementById('selMode').value = d.mode;
+              document.getElementById('selGain').value = d.hdmiGainX10;
               document.getElementById('selSens').value = d.sensitivity;
               document.getElementById('selSafe').value = d.safeMarginPct;
               const h = document.getElementById('hist');
@@ -314,6 +427,7 @@ internal object TvCompanionServer {
             function esc(s){return (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
             async function poll(){try{const r=await fetch('/api/state');if(r.ok)render(await r.json());}catch(e){}}
             async function patch(obj){try{const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(obj)});if(r.ok)render(await r.json());}catch(e){}}
+            async function ctrl(action, inputKey){try{const r=await fetch('/api/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action, inputKey: inputKey||''})});if(r.ok)render(await r.json());}catch(e){}}
             function toggle(k){const o={};o[k]=!cur[k];patch(o);}
             function setOffset(v){patch({offsetMs:Math.max(-500,Math.min(500,v))});}
             function stepOffset(d){setOffset((cur.offsetMs||0)+d);}

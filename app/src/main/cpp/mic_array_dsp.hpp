@@ -31,22 +31,20 @@ struct MicArrayTelemetry {
     double estimated_tau_ms = 0.0;
     double mean_coherence = 0.0;
     double ring_fill_ratio = 0.0;
-    int view_count = 0;
+    int view_count = 1;
 };
 
 struct AudioView {
-    const char* name = "Ch0"; // "Beam", "Coh", "Ch0", "Ch1", etc.
+    const char* name = "Ch0";
     std::vector<float> pcm_11k;
 };
 
 /**
- * Multi-microphone real-time front-end (runs safely across 1..4 physical channels @ 16..48 kHz):
- *   - Lock-free SPSC raw interleaved ingestion from audio capture thread.
- *   - 80 Hz DC + table-thump high-pass guard per physical channel.
- *   - Fake-stereo (HAL duplicate mirror) and dead/silenced channel real-time detection & deduplication.
- *   - 48 kHz GCC-PHAT sub-sample time-delay estimation + fractional delay-and-sum beamforming (View_Beam).
- *   - Direct-to-reverberant cross-spectral coherence dereverberation (View_Coh).
- *   - Per-channel independent windowed-sinc resampling to 11025 Hz sliding windows (6.0s capacity).
+ * Mono HDMI digital audio front-end for EchoSub TV:
+ *   - Lock-free SPSC ingestion from the HDMI capture thread (auto-downmixes if >1 ch).
+ *   - 4th-order 80 Hz DC + sub-bass high-pass guard.
+ *   - Windowed-sinc resampling to 11025 Hz sliding window (5.0s capacity).
+ *   - Real-time dBFS & voice-band SNR telemetry.
  */
 class MicArrayDsp {
 public:
@@ -54,8 +52,6 @@ public:
     static constexpr int kTargetRate = 11025;
     static constexpr double kMaxWindowSec = 5.0;
     static constexpr size_t kMaxWindow11k = 55125; // 5.0s @ 11025 Hz
-    static constexpr int kStftSize = 1024;
-    static constexpr int kStftHop = 512;
 
     MicArrayDsp(int input_rate, int channels);
 
@@ -71,29 +67,21 @@ public:
     void push_interleaved_pcm16(const int16_t* pcm, size_t frames);
     void push_interleaved_float(const float* pcm, size_t frames);
 
-    /**
-     * Drain lock-free ring buffer on worker thread, run 80 Hz HPF, mirror check,
-     * GCC-PHAT alignment, coherence masking, and update 11025 Hz sliding windows.
-     */
+    /** Drain lock-free ring buffer on worker thread, run 80 Hz HPF, resample to 11025 Hz. */
     void process_pending();
 
     size_t available_samples() const noexcept { return main_len_; }
-    size_t available_view_samples(bool is_beam) const noexcept { return is_beam ? beam_len_ : main_len_; }
+    size_t available_view_samples(bool /*is_beam*/) const noexcept { return main_len_; }
     MicArrayTelemetry telemetry() const noexcept { return telemetry_; }
 
-    /**
-     * Extract trailing `window_samples` (clamped by available_samples) of active views,
-     * ordered by quality:
-     *   [Beam (if multi-mic), Coh (if multi-mic), Best Raw Channel, Second Best Raw Channel].
-     */
     void snapshot_views(size_t window_samples, std::vector<AudioView>& out_views) const;
 
 private:
-    struct HpfBiquad {
+    struct Biquad {
         double b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0;
         double z1 = 0, z2 = 0;
         void init_highpass(double sr, double fc);
-        void init_bandpass_300_3500(double sr);
+        void init_lowpass(double sr, double fc);
         inline double step(double x) noexcept {
             const double y = b0 * x + z1;
             z1 = b1 * x - a1 * y + z2;
@@ -105,70 +93,29 @@ private:
 
     int input_rate_ = 48000;
     int channels_ = 1;
-    std::atomic<int> policy_{static_cast<int>(MicPolicy::AUTO_ADAPTIVE)};
+    std::atomic<int> policy_{static_cast<int>(MicPolicy::SAFE_MONO)};
     std::atomic<double> mic_gain_{1.0};
 
-    // Lock-free interleaved sample ring (~2.5s @ input_rate)
     SpscRingBuffer raw_ring_;
+    Biquad hpf80_a_{};
+    Biquad hpf80_b_{};
+    Biquad vbp_hp_{};
+    Biquad vbp_lp_{};
+    StreamingResampler resampler_;
 
-    // Per-channel state (worker thread only)
-    std::array<HpfBiquad, kMaxChannels> hpf80_a_{};
-    std::array<HpfBiquad, kMaxChannels> hpf80_b_{};
-    std::array<HpfBiquad, kMaxChannels> vbp_hp_{};
-    std::array<HpfBiquad, kMaxChannels> vbp_lp_{};
-    std::array<StreamingResampler, kMaxChannels> ch_resamplers_;
-    StreamingResampler beam_resampler_;
-    StreamingResampler coh_resampler_;
+    double pwr_ema_ = 1e-10;
+    double voice_pwr_ema_ = 1e-10;
+    double noise_floor_ema_ = 1e-9;
 
-    // Rolling channel metrics (exponential moving stats at input_rate)
-    std::array<double, kMaxChannels> ch_pwr_ema_{};
-    std::array<double, kMaxChannels> ch_voice_pwr_ema_{};
-    std::array<double, kMaxChannels> ch_noise_floor_ema_{};
-    double pair_cross_ema_[kMaxChannels][kMaxChannels]{};
-    double pair_diff_ema_[kMaxChannels][kMaxChannels]{};
-
-    // STFT / GCC-PHAT state at input_rate
-    std::array<std::vector<float>, kMaxChannels> ch_in_fifo_;
-    std::vector<float> coh_ola_;
-    size_t in_fifo_len_ = 0;
-    std::array<double, kStftSize> sqrt_hann_{};
-    std::array<double, kStftSize / 2> fft_cos_{};
-    std::array<double, kStftSize / 2> fft_sin_{};
-    std::array<std::vector<double>, kMaxChannels> s_cross_re_;
-    std::array<std::vector<double>, kMaxChannels> s_cross_im_;
-    std::array<std::vector<double>, kMaxChannels> p_auto_;
-    std::array<double, kMaxChannels> tau_smooth_{};
-    int sticky_ref_ch_ = 0;
-    double mean_coh_ema_ = 0.0;
-
-    // Output sliding windows at 11025 Hz
-    std::array<std::vector<float>, kMaxChannels> win_ch_11k_;
-    std::array<size_t, kMaxChannels> ch_len_{};
-    std::vector<float> win_beam_11k_;
-    std::vector<float> win_coh_11k_;
-    size_t beam_len_ = 0;
-    size_t coh_len_ = 0;
+    std::vector<float> win_11k_;
     size_t main_len_ = 0;
-
-    // Telemetry + active channel topology
     MicArrayTelemetry telemetry_{};
-    std::vector<int> unique_active_chs_;
 
-    // Pre-allocated scratch for process_pending()
-    std::vector<float> pop_interleaved_;
-    std::array<std::vector<float>, kMaxChannels> ch_block_;
-    std::vector<float> beam_block_;
-    std::vector<float> coh_block_;
+    std::vector<float> pop_buf_;
+    std::vector<float> mono_block_;
     std::vector<float> resamp_tmp_;
 
-    void init_tables();
-    void update_channel_topology();
-    void process_input_block(size_t frames);
-    void run_gcc_phat_and_beam(size_t frames);
-    void append_to_ring11k(std::vector<float>& dst, size_t& cur_len, const float* src, size_t count);
-    static void fft_complex(std::array<double, kStftSize>& re, std::array<double, kStftSize>& im,
-                            const std::array<double, kStftSize / 2>& cos_tbl,
-                            const std::array<double, kStftSize / 2>& sin_tbl, bool inverse) noexcept;
+    void init_filters();
 };
 
 } // namespace gamesub

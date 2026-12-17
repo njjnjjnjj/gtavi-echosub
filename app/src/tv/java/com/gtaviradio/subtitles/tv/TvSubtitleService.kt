@@ -155,6 +155,7 @@ class TvSubtitleService : Service() {
 
     override fun onDestroy() {
         running = false
+        liveLevelDb = -90f
         scope.cancel()
         prefs.edit().putString(TvMode.KEY, TvMode.OFF.name).apply()
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -198,6 +199,32 @@ class TvSubtitleService : Service() {
         }
         var running = false
             private set
+        @Volatile
+        var liveLevelDb: Float = -90f
+        fun startForInput(context: Context, inputKey: String?, switchSource: Boolean = false): Boolean {
+            if (TvAccessibilityService.status.value != TvAccessibilityService.Status.READY) return false
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
+            val prefs = TvMode.preferences(context)
+            val inputs = HdmiInput.list(context)
+            val target = HdmiInput.preferred(inputs, inputKey ?: HdmiInput.lastInputKey(prefs), HdmiInput.active(context), HdmiInput.profile?.port)
+                ?: return false
+            if (target.unavailable) return false
+            HdmiInput.saveLastInputKey(prefs, target.key)
+            prefs.edit().remove(KEY_ERROR).apply()
+            return runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, TvSubtitleService::class.java)
+                        .setAction(ACTION_START)
+                        .putExtra(EXTRA_INPUT, target.key)
+                )
+                if (switchSource) target.switchTo(context)
+                true
+            }.getOrDefault(false)
+        }
+        fun stop(context: Context) {
+            context.stopService(Intent(context, TvSubtitleService::class.java))
+        }
         const val ACTION_START = "io.github.njjnjjnjj.echosub.tv.START"
         const val ACTION_STOP = "io.github.njjnjjnjj.echosub.tv.STOP"
         const val EXTRA_INPUT = "hdmi_input"

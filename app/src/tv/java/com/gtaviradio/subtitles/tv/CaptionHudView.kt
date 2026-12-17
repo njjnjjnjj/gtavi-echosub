@@ -220,7 +220,12 @@ internal class CaptionHudView(context: Context) : View(context) {
         showNpc = settings.npcEnabled && npcCue != null && npcCue.text.isNotBlank()
         caption.layout(0, 0, geometry.width, geometry.height)
         if (showNpc) {
-            caption.setCaption(npcCue!!, settings, geometry.scale)
+            val effectiveNpc = if (settings.showSpeaker && npcCue!!.title.isBlank()) {
+                npcCue.tagged("npc", "路人")
+            } else {
+                npcCue!!
+            }
+            caption.setCaption(effectiveNpc, settings, geometry.scale)
         }
 
         showSideStream = settings.radioEnabled && radioCue != null

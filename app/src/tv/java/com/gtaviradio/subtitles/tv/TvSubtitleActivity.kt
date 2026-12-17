@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.SocketTimeoutException
 import com.gtaviradio.subtitles.data.PolicePackImporter
+import com.gtaviradio.subtitles.data.ResourcePackManager
 import com.gtaviradio.subtitles.tv.TvAccessibilityService.Status
 import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
@@ -57,6 +58,7 @@ class TvSubtitleActivity : ComponentActivity() {
     private lateinit var size: SettingsRow
     private val styleRows = mutableMapOf<Option, SettingsRow>()
     private lateinit var npcEnabledRow: SettingsRow
+    private lateinit var showSpeakerRow: SettingsRow
     private lateinit var alignment: SettingsRow
     private lateinit var layoutRow: SettingsRow
     private lateinit var margin: SettingsRow
@@ -95,6 +97,7 @@ class TvSubtitleActivity : ComponentActivity() {
     private var uploadUrl: String? = null
     private var policeBusy = false
     private lateinit var policeRow: SettingsRow
+    private lateinit var packsStatusRow: SettingsRow
     private lateinit var licensesRow: SettingsRow
     private lateinit var policeLanRow: SettingsRow
     private lateinit var policeRemoveRow: SettingsRow
@@ -109,6 +112,7 @@ class TvSubtitleActivity : ComponentActivity() {
     private var audioDiagSnapshot: AudioDiagnosticSnapshot? = null
     private lateinit var soundRow: SettingsRow
     private lateinit var indicatorRow: SettingsRow
+    private lateinit var oledRow: SettingsRow
     private lateinit var hdmiPreview: HdmiPreview
     private var previewSource = false
     private var inputs = emptyList<HdmiInput>()
@@ -417,6 +421,9 @@ class TvSubtitleActivity : ComponentActivity() {
         npcEnabledRow = row(display, "是否启用", "显示路人与过场对话字幕。") {
             CaptionAppearance.toggleNpcEnabled(this)
         }.apply { isToggle = true }
+        showSpeakerRow = row(display, "显示说话人", "在 NPC 台词前显示说话人名称并高亮。") {
+            CaptionAppearance.toggleShowSpeaker(this)
+        }.apply { isToggle = true }
         layoutRow = row(display, "字幕布局", "显示在屏幕底部，或上方罗盘下方。") {
             CaptionAppearance.changeLayout(this, it)
         }
@@ -550,6 +557,8 @@ class TvSubtitleActivity : ComponentActivity() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         policeRow = row(system, "警用电台扩展包", "可选扩展，支持 U 盘或网页上传导入。")
         policeRow.setOnClickListener { sounds.playConfirm(); switchPage(Menu.POLICE) }
+        packsStatusRow = row(system, "离线指纹库状态", "查看已加载的基础库与警用库版本及收录条数。")
+        details[packsStatusRow] = { buildPacksSummary() }
         row(
             system,
             "关于 EchoSub",
@@ -559,6 +568,10 @@ class TvSubtitleActivity : ComponentActivity() {
         licensesRow.setOnClickListener { sounds.playConfirm(); switchPage(Menu.LICENSES) }
         section(system, "交互与引导")
         style(Option.SENSITIVITY, "识别性能档位", "省电档降低 CPU 占用，极限档响应最快。", system)
+        style(Option.HDMI_GAIN, "HDMI 输入增益", "电视数字音量偏小、轻声台词漏识别时可适当调高增益。", system)
+        oledRow = row(system, "OLED 防烧屏保护", "定期微移角标与悬浮卡片像素，稳定运行时自动降低 ES 角标亮度。") {
+            CaptionAppearance.toggleOledProtection(this)
+        }.apply { isToggle = true }
         soundRow = row(system, "界面提示音", "开关遥控器操作音效，不影响游戏声音识别。") {
             TvUiSounds.toggle(prefs)
         }.apply { isToggle = true }
@@ -1469,6 +1482,8 @@ class TvSubtitleActivity : ComponentActivity() {
         language.value = "${settings.mode.label}    ${settings.mode.ordinal + 1} / ${CaptionMode.values().size}"
         npcEnabledRow.toggleChecked = settings.npcEnabled
         npcEnabledRow.value = if (settings.npcEnabled) "开启" else "关闭"
+        showSpeakerRow.toggleChecked = settings.showSpeaker
+        showSpeakerRow.value = if (settings.showSpeaker) "开启" else "关闭"
         layoutRow.value = settings.layout.label
         margin.text = if (settings.layout == CaptionAppearance.LayoutPosition.BELOW_COMPASS) "距顶部高度" else "距底部高度"
         margin.value = "${settings.activeMarginDp()} dp"
@@ -1492,6 +1507,7 @@ class TvSubtitleActivity : ComponentActivity() {
         offset.value = "${if (settings.offsetMs > 0) "+" else ""}${settings.offsetMs} ms"
 
         val npcVis = if (settings.npcEnabled) View.VISIBLE else View.GONE
+        showSpeakerRow.visibility = npcVis
         layoutRow.visibility = npcVis
         margin.visibility = npcVis
         alignment.visibility = npcVis
@@ -1509,6 +1525,8 @@ class TvSubtitleActivity : ComponentActivity() {
         val indicatorOn = TvSubtitleService.isIndicatorEnabled(prefs)
         indicatorRow.toggleChecked = indicatorOn
         indicatorRow.value = if (indicatorOn) "开启" else "关闭"
+        oledRow.toggleChecked = settings.oledProtection
+        oledRow.value = if (settings.oledProtection) "开启" else "关闭"
         val standbyOn = TvSubtitleService.isAutoStandbyEnabled(prefs)
         autoStandbyRow.toggleChecked = standbyOn
         autoStandbyRow.value = if (standbyOn) "开启" else "关闭"
@@ -1524,6 +1542,8 @@ class TvSubtitleActivity : ComponentActivity() {
             else -> "按确认检测"
         }
         policeRow.value = if (policeInstalled) "已安装" else "未安装（可选）"
+        val installedPacksCount = ResourcePackManager(applicationContext).listInstalledPacks().size
+        packsStatusRow.value = if (installedPacksCount > 0) "已就绪 · $installedPacksCount 库" else "首次启动释放"
         policeLanRow.text = if (uploadServer?.isRunning == true) "关闭局域网网页上传" else "开启局域网网页上传"
         policeRemoveRow.visibility = if (policeInstalled) View.VISIBLE else View.GONE
         val state = TvAccessibilityService.status.value
@@ -1618,7 +1638,7 @@ class TvSubtitleActivity : ComponentActivity() {
         refreshOnboarding()
         val activeRegion = when {
             selectedPage == Menu.DISPLAY && (
-                focusedRow === npcEnabledRow || focusedRow === layoutRow ||
+                focusedRow === npcEnabledRow || focusedRow === showSpeakerRow || focusedRow === layoutRow ||
                     focusedRow === margin || focusedRow === alignment || focusedRow === size ||
                     focusedRow === styleRows[Option.NPC_COLOR] || focusedRow === styleRows[Option.OUTLINE] ||
                     focusedRow === styleRows[Option.SHADOW] || focusedRow === styleRows[Option.BACKGROUND] ||
@@ -1644,6 +1664,22 @@ class TvSubtitleActivity : ComponentActivity() {
             activeRegion = activeRegion,
             policeAvailable = policeInstalled
         )
+    }
+
+    private fun buildPacksSummary(): String {
+        val packs = ResourcePackManager(applicationContext).listInstalledPacks()
+        if (packs.isEmpty()) {
+            return "基础指纹库（电台 / 音乐 / NPC）将在首次启动 EchoSub 时自动释放到电视本地存储。"
+        }
+        return buildString {
+            packs.forEachIndexed { idx, p ->
+                if (idx > 0) append("\n")
+                val ed = p.edition.ifBlank { "内置" }
+                val conv = if (p.conversationsFile != null) " · 上下文" else ""
+                append("${p.name}  [$ed]\n")
+                append("  曲目/片段 ${p.tracks}  ·  字幕句 ${p.cues}$conv")
+            }
+        }
     }
 
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

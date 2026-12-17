@@ -34,11 +34,59 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
         }
     }
     private var view: CaptionView? = null
+    private var npcFadeOutPending = false
     private var policeView: PoliceRadioView? = null
+    private var policeFadeOutPending = false
     private var radioView: RadioStreamView? = null
     private var radioFadeOutPending = false
     private var indicator: EsIndicatorView? = null
     private var indicatorState = IndicatorState.LISTENING
+    private var oledStep = 0
+    private val oledShiftTask = object : Runnable {
+        override fun run() {
+            val appearance = CaptionAppearance.read(context)
+            if (appearance.oledProtection) {
+                oledStep = (oledStep + 1) % OLED_OFFSETS.size
+                applyOledShift(enabled = true)
+            } else {
+                applyOledShift(enabled = false)
+            }
+            if (indicator != null || policeView != null || radioView != null) {
+                main.postDelayed(this, OLED_SHIFT_INTERVAL_MS)
+            }
+        }
+    }
+    private val dimIndicatorTask = Runnable {
+        val badge = indicator ?: return@Runnable
+        if (CaptionAppearance.read(context).oledProtection && indicatorState != IndicatorState.ALERT) {
+            badge.animate().cancel()
+            badge.animate().alpha(0.22f).setDuration(600L).start()
+        }
+    }
+
+    private fun applyOledShift(enabled: Boolean) {
+        val (dx, dy) = if (enabled) OLED_OFFSETS[oledStep] else (0f to 0f)
+        indicator?.let { it.translationX = dx; it.translationY = dy }
+        if (!policeFadeOutPending) policeView?.let { it.translationX = dx; it.translationY = dy }
+        if (!radioFadeOutPending) radioView?.let { it.translationX = dx; it.translationY = dy }
+    }
+
+    private fun scheduleOledShift() {
+        main.removeCallbacks(oledShiftTask)
+        if (CaptionAppearance.read(context).oledProtection) {
+            main.postDelayed(oledShiftTask, OLED_SHIFT_INTERVAL_MS)
+        }
+    }
+
+    private fun wakeIndicatorForOled() {
+        val badge = indicator ?: return
+        main.removeCallbacks(dimIndicatorTask)
+        badge.animate().cancel()
+        badge.alpha = 1f
+        if (CaptionAppearance.read(context).oledProtection && indicatorState != IndicatorState.ALERT) {
+            main.postDelayed(dimIndicatorTask, OLED_DIM_DELAY_MS)
+        }
+    }
 
     fun showIndicator() {
         if (indicator != null) return
@@ -47,17 +95,23 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
         val badge = EsIndicatorView(context, scale).apply { setState(indicatorState) }
         windows.addView(badge, indicatorWindowParameters(scale))
         indicator = badge
+        applyOledShift(CaptionAppearance.read(context).oledProtection)
+        wakeIndicatorForOled()
+        scheduleOledShift()
     }
 
     fun setIndicatorState(state: IndicatorState) {
         if (indicatorState == state) return
         indicatorState = state
         indicator?.setState(state)
+        wakeIndicatorForOled()
     }
 
     fun hideIndicator() {
+        main.removeCallbacks(dimIndicatorTask)
         val badge = indicator ?: return
         indicator = null
+        badge.animate().cancel()
         if (badge.isAttachedToWindow) windows.removeViewImmediate(badge)
     }
 
@@ -72,13 +126,30 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
         val window = windowParameters(geometry.width, geometry.height, geometry.margin, geometry.topAligned)
         val existing = view
         if (existing == null) {
-            val subtitle = CaptionView(context)
+            val subtitle = CaptionView(context).apply { alpha = 0f }
             windows.addView(subtitle, window)
             view = subtitle
+            npcFadeOutPending = false
+            subtitle.setCaption(caption, appearance, geometry.scale)
+            subtitle.animate().cancel()
+            subtitle.animate()
+                .alpha(1f)
+                .setDuration(140L)
+                .setInterpolator(DecelerateInterpolator(1.6f))
+                .start()
         } else {
+            if (npcFadeOutPending) {
+                npcFadeOutPending = false
+                existing.animate().cancel()
+                existing.animate()
+                    .alpha(1f)
+                    .setDuration(120L)
+                    .setInterpolator(DecelerateInterpolator(1.6f))
+                    .start()
+            }
             windows.updateViewLayout(existing, window)
+            existing.setCaption(caption, appearance, geometry.scale)
         }
-        view?.setCaption(caption, appearance, geometry.scale)
         durationMs?.let { main.postDelayed(expire, it) }
     }
 
@@ -91,15 +162,40 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
         }
         val display = context.resources.displayMetrics
         val window = policeWindowParameters(display, appearance.policeSize, appearance.safeMarginPct())
+        val (shiftX, shiftY) = if (appearance.oledProtection) OLED_OFFSETS[oledStep] else (0f to 0f)
         val existing = policeView
         if (existing == null) {
-            val panel = PoliceRadioView(context)
+            val panel = PoliceRadioView(context).apply {
+                alpha = 0f
+                translationX = shiftX - window.width * 0.03f
+                translationY = shiftY
+            }
             windows.addView(panel, window)
             policeView = panel
+            policeFadeOutPending = false
+            panel.setCaption(caption, appearance)
+            panel.animate().cancel()
+            panel.animate()
+                .alpha(1f)
+                .translationX(shiftX)
+                .setDuration(160L)
+                .setInterpolator(DecelerateInterpolator(1.8f))
+                .start()
+            scheduleOledShift()
         } else {
+            if (policeFadeOutPending) {
+                policeFadeOutPending = false
+                existing.animate().cancel()
+                existing.animate()
+                    .alpha(1f)
+                    .translationX(shiftX)
+                    .setDuration(140L)
+                    .setInterpolator(DecelerateInterpolator(1.8f))
+                    .start()
+            }
             windows.updateViewLayout(existing, window)
+            existing.setCaption(caption, appearance)
         }
-        policeView?.setCaption(caption, appearance)
         durationMs?.let { main.postDelayed(expirePolice, it) }
     }
 
@@ -193,17 +289,66 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
         main.postDelayed(expireTest, durationMs)
     }
 
-    fun clear() {
+    fun clear(immediate: Boolean = false) {
         main.removeCallbacks(expire)
         val subtitle = view ?: return
+        if (immediate) {
+            clearImmediate()
+            return
+        }
+        if (npcFadeOutPending) return
+        npcFadeOutPending = true
+        subtitle.animate().cancel()
+        subtitle.animate()
+            .alpha(0f)
+            .setDuration(140L)
+            .setInterpolator(DecelerateInterpolator(1.5f))
+            .withEndAction {
+                if (npcFadeOutPending && view === subtitle) {
+                    clearImmediate()
+                }
+            }
+            .start()
+    }
+
+    private fun clearImmediate() {
+        main.removeCallbacks(expire)
+        npcFadeOutPending = false
+        val subtitle = view ?: return
         view = null
+        subtitle.animate().cancel()
         if (subtitle.isAttachedToWindow) windows.removeViewImmediate(subtitle)
     }
 
-    fun clearPolice() {
+    fun clearPolice(immediate: Boolean = false) {
         main.removeCallbacks(expirePolice)
         val panel = policeView ?: return
+        if (immediate) {
+            clearPoliceImmediate()
+            return
+        }
+        if (policeFadeOutPending) return
+        policeFadeOutPending = true
+        panel.animate().cancel()
+        panel.animate()
+            .alpha(0f)
+            .translationX(panel.translationX - panel.width * 0.025f)
+            .setDuration(160L)
+            .setInterpolator(DecelerateInterpolator(1.5f))
+            .withEndAction {
+                if (policeFadeOutPending && policeView === panel) {
+                    clearPoliceImmediate()
+                }
+            }
+            .start()
+    }
+
+    private fun clearPoliceImmediate() {
+        main.removeCallbacks(expirePolice)
+        policeFadeOutPending = false
+        val panel = policeView ?: return
         policeView = null
+        panel.animate().cancel()
         if (panel.isAttachedToWindow) windows.removeViewImmediate(panel)
     }
 
@@ -243,16 +388,31 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
 
     fun clearAll() {
         main.removeCallbacks(expireTest)
+        main.removeCallbacks(oledShiftTask)
+        main.removeCallbacks(dimIndicatorTask)
         testRadioNext?.let { main.removeCallbacks(it) }
         testRadioNext = null
         testActive = false
-        clear()
-        clearPolice()
+        clear(immediate = true)
+        clearPolice(immediate = true)
         clearRadioStreamImmediate()
         hideIndicator()
     }
 
     companion object {
+        private const val OLED_SHIFT_INTERVAL_MS = 150_000L
+        private const val OLED_DIM_DELAY_MS = 6_000L
+        private val OLED_OFFSETS = arrayOf(
+            0f to 0f,
+            3f to 0f,
+            3f to 3f,
+            0f to 3f,
+            -3f to 3f,
+            -3f to 0f,
+            -3f to -3f,
+            0f to -3f,
+            3f to -3f
+        )
         fun windowParameters(width: Int, height: Int, margin: Int, topAligned: Boolean = false) = WindowManager.LayoutParams(
             width, height, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
