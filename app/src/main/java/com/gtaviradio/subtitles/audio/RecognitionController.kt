@@ -1,6 +1,5 @@
 package com.gtaviradio.subtitles.audio
 
-import android.content.Context
 import android.os.Process
 import android.os.SystemClock
 import android.util.Log
@@ -61,23 +60,17 @@ data class SubtitleUiState(
     val bgSrcText: String = "",
     val policeTrackN: Int = 0,
     val policeZhText: String = "",
-    val policeSrcText: String = ""
+    val policeSrcText: String = "",
+    val captureAlert: Boolean = false,
+    val captureAlertMessage: String = ""
 )
 
-interface CaptureStreamInput {
-    fun runCaptureLoop(listener: CaptureStreamListener)
-    fun stop()
-}
-
 class RecognitionController(
-    context: Context,
-    private val captureInput: CaptureStreamInput? = null,
+    private val captureInput: CaptureStreamInput,
     private val broadcastCoastSeconds: Double = 12.0,
-    private val enableDebugTelemetry: Boolean = true,
     private val separatePoliceChannel: Boolean = false
 ) {
     private val engine = NativeEngine()
-    private val captureManager = AudioCaptureManager(context.applicationContext)
     private val _uiState = MutableStateFlow(SubtitleUiState())
     val uiState: StateFlow<SubtitleUiState> = _uiState.asStateFlow()
 
@@ -191,7 +184,6 @@ class RecognitionController(
                 if (repo == null) {
                     val err = repoResult.exceptionOrNull()?.message ?: "unknown error"
                     Log.e("GameSub", "Failed opening pack[${pack.id}] db: $err")
-                    DebugDiagnostics.log(DebugLogLevel.ERROR, "GameSub", "打开 ${pack.name} 字幕库失败，已跳过: $err")
                     continue
                 }
                 val dursResult = runCatching { repo.loadAllTrackDurations() }
@@ -199,7 +191,6 @@ class RecognitionController(
                 if (durations == null) {
                     val err = dursResult.exceptionOrNull()?.message ?: "unknown error"
                     Log.e("GameSub", "Failed reading durations for pack[${pack.id}]: $err")
-                    DebugDiagnostics.log(DebugLogLevel.ERROR, "GameSub", "读取 ${pack.name} 时长表失败，已跳过: $err")
                     repo.close()
                     continue
                 }
@@ -251,7 +242,6 @@ class RecognitionController(
 
     fun updateSettings(settings: SubtitleSettings) {
         currentSettings = settings
-        captureManager.setPolicy(settings.micPolicy)
         sessionLock.write {
             val sess = sessionHandle
             if (sess != 0L) {
@@ -273,19 +263,10 @@ class RecognitionController(
         }
     }
 
-    fun resetAudioProbeCache() {
-        captureManager.clearProbeCacheAndRestart()
-    }
-
-    fun onForegroundResumed() {
-        captureManager.onForegroundResumed()
-    }
-
     @Synchronized
     fun start() {
         if (running.get() || (indexHandles.isEmpty() && policePack == null)) return
 
-        captureManager.setPolicy(currentSettings.micPolicy)
         running.set(true)
         synchronized(stateLock) {
             lastEngineState = EngineState.SEARCHING
@@ -294,6 +275,11 @@ class RecognitionController(
             lastPosSec = 0.0
             lastStampSec = 0.0
         }
+        _uiState.value = _uiState.value.copy(
+            engineState = EngineState.SEARCHING,
+            statusMessage = "监听中",
+            isRunning = true
+        )
 
         captureThread = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
@@ -321,6 +307,13 @@ class RecognitionController(
                     }
                 }
 
+                override fun onCaptureAlert(reconnecting: Boolean, message: String) {
+                    _uiState.value = _uiState.value.copy(
+                        captureAlert = reconnecting,
+                        captureAlertMessage = message
+                    )
+                }
+
                 override fun onCaptureFatal(message: String) {
                     _uiState.value = _uiState.value.copy(
                         engineState = EngineState.ERROR,
@@ -328,30 +321,25 @@ class RecognitionController(
                     )
                 }
             }
-            if (captureInput != null) {
-                captureInput.runCaptureLoop(listener)
-            } else {
-                captureManager.runCaptureLoop(listener)
-            }
+            captureInput.runCaptureLoop(listener)
         }, "AudioCapture").apply { start() }
 
         workerThread = Thread({
             Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
             val stepOut = DoubleArray(31)
             var nextStepMs = SystemClock.elapsedRealtime()
-            var debugTick = 0
 
             while (running.get()) {
                 val nowMs = SystemClock.elapsedRealtime()
                 if (nowMs >= nextStepMs) {
                     val nowSec = nowMs / 1000.0
-                    val report = sessionLock.read {
+                    val stepped = sessionLock.read {
                         val sess = sessionHandle
-                        if (!running.get() || sess == 0L) return@read null
+                        if (!running.get() || sess == 0L) return@read false
                         engine.nativeStep(sess, nowSec, stepOut)
-                        if (enableDebugTelemetry && ++debugTick % 2 == 0) engine.nativeDrainDebugReport(sess) else ""
+                        true
                     }
-                    if (report != null) {
+                    if (stepped) {
                         val st = when (stepOut[0].toInt()) {
                             1 -> EngineState.SWITCHING
                             2 -> EngineState.LOCKED
@@ -418,10 +406,6 @@ class RecognitionController(
                             if (!sameLockedTrack || posChanged) {
                                 lastStampSec = nowSec
                             }
-                        }
-
-                        if (enableDebugTelemetry && debugTick % 2 == 0) {
-                            publishDebugTelemetry(report)
                         }
                     }
 
@@ -500,50 +484,6 @@ class RecognitionController(
             activeChannels = channels
             sessionHandle = sess
         }
-    }
-
-    private fun publishDebugTelemetry(nativeReport: String) {
-        val s = currentSettings
-        val stageName = stageNameOf(lastMatchStage)
-        val viewName = when {
-            lastEffChannels >= 2 && lastHitViewId == 0 -> "Beam_GCC"
-            lastEffChannels >= 2 && lastHitViewId == 1 -> "Beam_Coh"
-            else -> "Ch$lastHitViewId"
-        }
-        val trkSummary = if (lastEngineState == EngineState.LOCKED && lastTrackN > 0) {
-            "lib=$lastLibIndex trk=#$lastTrackN pos=${String.format("%.2f", lastPosSec)}s votes=$lastVotes"
-        } else {
-            "未锁定"
-        }
-        val ctxText = if (lastCtxActive) "已锚定 · 槽位 #$lastCtxSlot" else "待触发"
-
-        DebugDiagnostics.updateEngine(
-            sensitivityLabel = s.sensitivityLevel.label,
-            micPolicyLabel = s.micPolicy.label,
-            silenceDb = s.silenceDb,
-            micGain = s.micGain,
-            syncOffsetMs = s.syncOffsetMs,
-            loadedPacksSummary = loadedPacks.joinToString(", ") { "${it.id}(${it.tracks})" },
-            workerThreads = lastWorkerThreads,
-            throttleLevel = lastThrottleLevel,
-            stepEmaMs = lastStepEmaMs,
-            lastStepMs = lastMatchMs.toDouble(),
-            physicalChannels = lastPhysChannels,
-            effectiveChannels = lastEffChannels,
-            fakeStereo = lastFakeStereo,
-            tauSamples = lastTauSamples,
-            tauMs = lastTauMs,
-            coherence = lastCoherence,
-            rawLevelDb = lastLevelDb.toDouble(),
-            voiceSnrDb = lastVoiceSnrDb,
-            activeDomain = if (lastActiveDomain == 1) "FG 前景语音" else "BG 背景电台",
-            engineStateLabel = lastEngineState.name,
-            hitViewName = viewName,
-            matchStageName = stageName,
-            activeTrackSummary = trkSummary,
-            ctxSummary = ctxText,
-            nativeReportRaw = nativeReport
-        )
     }
 
     private fun stageNameOf(stage: Int): String = when (stage) {
@@ -865,18 +805,12 @@ class RecognitionController(
         heldPoliceState = null
         heldPoliceUntilMs = 0L
         heldPoliceKey = ""
-        captureManager.stop()
-        captureInput?.stop()
+        captureInput.stop()
         captureThread?.interrupt()
         workerThread?.interrupt()
-        if (captureInput != null) {
-            // HDMI shutdown runs on Dispatchers.IO. Finish both workers before closing the packs.
-            captureThread?.join()
-            workerThread?.join()
-        } else {
-            runCatching { captureThread?.join(900) }
-            runCatching { workerThread?.join(800) }
-        }
+        // HDMI shutdown runs on Dispatchers.IO. Finish both workers before closing the packs.
+        captureThread?.join()
+        workerThread?.join()
         captureThread = null
         workerThread = null
         sessionLock.write {
