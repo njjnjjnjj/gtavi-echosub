@@ -107,7 +107,7 @@ RecognitionSession::WorkerPool::WorkerPool(int num_threads) {
     for (int i = 0; i < n; ++i) {
         threads_.emplace_back([this, i]() {
 #ifdef __ANDROID__
-            setpriority(PRIO_PROCESS, 0, 10);
+            setpriority(PRIO_PROCESS, 0, 4);
 #endif
             uint64_t seen_gen = 0;
             while (true) {
@@ -511,10 +511,10 @@ StepSnapshot RecognitionSession::step(double now_sec) {
 
         PoliceConfig pol_cfg;
         pol_cfg.extreme_mode = extreme || balanced;
-        pol_cfg.nomin_min_votes = 5u;
+        pol_cfg.nomin_min_votes = extreme ? 4u : 5u;
         pol_cfg.nomin_fresh_sec = extreme ? 0.90 : 0.75;
-        pol_cfg.nomin_max_candidates = extreme ? 8u : 6u;
-        pol_cfg.num_phases = (throttle_level_ >= 1) ? 2 : eff_cfg.num_phases;
+        pol_cfg.nomin_max_candidates = (throttle_level_ >= 1) ? 4u : (extreme ? 6u : 5u);
+        pol_cfg.num_phases = (throttle_level_ >= 2) ? 2 : (extreme ? 3 : 2);
         police_matcher_.set_config(pol_cfg);
 
         // Slice helper for latest 2.35s tail of view v
@@ -594,10 +594,14 @@ StepSnapshot RecognitionSession::step(double now_sec) {
         }
 
         // ---- Stage 1 & Stage 2 Rescue (when discovery/cont missed OR active NPC dialogue lacks fg hit) ----
+        // When Police channel is enabled at ~220ms cadence, immediately return on Police hit and
+        // run heavy rescue passes on alternate steps (~440ms) to avoid blocking Police latency or throttling CPU.
+        const bool allow_rescue_this_step = !run_pol || (!pol_res.valid && (step_counter_ % 2 == 1));
         const bool need_bg_discovery = !bg_ev.discovery.valid && !bg_ev.continuation.valid;
         const bool need_fg_rescue = (has_fg_exp || conversation_.has_live_scene(now_sec)) &&
                                     !fg_ev.discovery.valid && !fg_ev.continuation.valid;
-        const bool need_heavy_rescue = (sensitivity_ != SensitivityMode::STANDARD) &&
+        const bool need_heavy_rescue = allow_rescue_this_step &&
+                                       (sensitivity_ != SensitivityMode::STANDARD) &&
                                        ((need_bg_discovery && !fg_ev.discovery.valid && !fg_ev.continuation.valid) ||
                                         need_fg_rescue);
 

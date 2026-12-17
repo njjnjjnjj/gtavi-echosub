@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -33,9 +35,31 @@ android {
         create("tv") {
             dimension = "device"
             isDefault = true
-            applicationIdSuffix = ".tv"
+            applicationId = "io.github.njjnjjnjj.echosub.tv"
         }
     }
+
+    val keystorePropsFile = listOf(
+        rootProject.file("keystore.properties"),
+        file("keystore.properties")
+    ).firstOrNull { it.isFile }
+    val keystoreProps = Properties().apply {
+        if (keystorePropsFile != null) {
+            keystorePropsFile.inputStream().use { load(it) }
+        }
+    }
+    val releaseStorePath = keystoreProps.getProperty("storeFile") ?: System.getenv("ECHOSUB_STORE_FILE")
+    val releaseStoreFile = releaseStorePath?.let { path ->
+        val candidate = file(path)
+        if (candidate.isFile) candidate else rootProject.file(path).takeIf { it.isFile }
+    }
+    val releaseStorePassword = keystoreProps.getProperty("storePassword") ?: System.getenv("ECHOSUB_STORE_PASSWORD")
+    val releaseKeyAlias = keystoreProps.getProperty("keyAlias") ?: System.getenv("ECHOSUB_KEY_ALIAS")
+    val releaseKeyPassword = keystoreProps.getProperty("keyPassword") ?: System.getenv("ECHOSUB_KEY_PASSWORD")
+    val hasReleaseSigning = releaseStoreFile != null &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
 
     signingConfigs {
         create("echosub") {
@@ -45,6 +69,14 @@ android {
                 storePassword = "echosub123"
                 keyAlias = "echosub"
                 keyPassword = "echosub123"
+            }
+        }
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -58,7 +90,11 @@ android {
                 "proguard-rules.pro"
             )
             val ks = file("echosub-debug.jks")
-            signingConfig = if (ks.isFile) signingConfigs.getByName("echosub") else signingConfigs.getByName("debug")
+            signingConfig = when {
+                hasReleaseSigning -> signingConfigs.getByName("release")
+                ks.isFile -> signingConfigs.getByName("echosub")
+                else -> signingConfigs.getByName("debug")
+            }
         }
         debug {
             isMinifyEnabled = false

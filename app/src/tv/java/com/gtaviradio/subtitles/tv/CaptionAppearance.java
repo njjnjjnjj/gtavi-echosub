@@ -17,6 +17,36 @@ final class CaptionAppearance {
         }
     }
 
+    enum StreamSize {
+        COMPACT("紧凑", 0.88f), STANDARD("标准", 1.0f), LARGE("较大", 1.14f);
+
+        final String label;
+        final float scale;
+
+        StreamSize(String label, float scale) {
+            this.label = label;
+            this.scale = scale;
+        }
+    }
+
+    enum PoliceCardSize {
+        COMPACT("紧凑", 0.220f, 0.126f, 0.90f),
+        STANDARD("标准（不侵入）", 0.245f, 0.138f, 1.0f),
+        LARGE("大号", 0.285f, 0.210f, 1.18f);
+
+        final String label;
+        final float widthRatio;
+        final float maxHeightRatio;
+        final float textScale;
+
+        PoliceCardSize(String label, float widthRatio, float maxHeightRatio, float textScale) {
+            this.label = label;
+            this.widthRatio = widthRatio;
+            this.maxHeightRatio = maxHeightRatio;
+            this.textScale = textScale;
+        }
+    }
+
     enum Alignment {
         LEFT("居左"), CENTER("居中"), RIGHT("居右");
 
@@ -29,27 +59,6 @@ final class CaptionAppearance {
 
         final String label;
         LayoutPosition(String label) { this.label = label; }
-    }
-
-    enum RadioLayout {
-        SIDE_STREAM("右侧歌词流"), FOLLOW_MAIN("跟随主字幕");
-
-        final String label;
-        RadioLayout(String label) { this.label = label; }
-    }
-
-    enum MultiGroupMode {
-        SINGLE("仅显示一组"), STACKED("同时显示多组");
-
-        final String label;
-        MultiGroupMode(String label) { this.label = label; }
-    }
-
-    enum MultiGroupPriority {
-        NPC_FIRST("对话优先"), RADIO_FIRST("电台优先");
-
-        final String label;
-        MultiGroupPriority(String label) { this.label = label; }
     }
 
     enum Option {
@@ -69,7 +78,10 @@ final class CaptionAppearance {
         SOURCE_SIZE("source_size", 2, "60% 70% 80% 90% 100%", 60, 70, 80, 90, 100),
         BACKGROUND("background_color", 0, "关闭 黑色 深灰 深蓝 深紫 白色",
                 0, 0xff000000, 0xff333333, 0xff102340, 0xff362042, 0xffffffff),
-        OPACITY("background_opacity", 2, "20% 40% 60% 80% 100%", 20, 40, 60, 80, 100);
+        OPACITY("background_opacity", 2, "20% 40% 60% 80% 100%", 20, 40, 60, 80, 100),
+        RADIO_BG_OPACITY("radio_bg_opacity", 5, "关闭 20% 40% 60% 80% 100%", 0, 20, 40, 60, 80, 100),
+        POLICE_BG_OPACITY("police_bg_opacity", 5, "关闭 20% 40% 60% 80% 100%", 0, 20, 40, 60, 80, 100),
+        POLICE_HOLD_MS("police_hold_ms", 2, "关闭 2秒 4秒 6秒 8秒", 0, 2000, 4000, 6000, 8000);
 
         final String key;
         final int defaultIndex;
@@ -123,11 +135,14 @@ final class CaptionAppearance {
 
     final Alignment alignment;
     final LayoutPosition layout;
-    final RadioLayout radioLayout;
-    final MultiGroupMode multiGroupMode;
-    final MultiGroupPriority multiGroupPriority;
     final CaptionMode mode;
     final Size size;
+    final StreamSize radioSize;
+    final PoliceCardSize policeSize;
+    final boolean npcEnabled;
+    final boolean radioEnabled;
+    final boolean musicMatchStation;
+    final boolean policeEnabled;
     final int bottomMarginDp;
     final int topMarginDp;
     final int offsetMs;
@@ -136,26 +151,44 @@ final class CaptionAppearance {
         return layout == LayoutPosition.BELOW_COMPASS ? topMarginDp : bottomMarginDp;
     }
 
+    float radioBgAlphaFactor() {
+        return value(Option.RADIO_BG_OPACITY) / 100f;
+    }
+
+    float policeBgAlphaFactor() {
+        return value(Option.POLICE_BG_OPACITY) / 100f;
+    }
+
+    float policeMinHoldSec() {
+        return value(Option.POLICE_HOLD_MS) / 1000f;
+    }
+
     private CaptionAppearance(
             SharedPreferences prefs,
             CaptionMode mode,
             Size size,
+            StreamSize radioSize,
+            PoliceCardSize policeSize,
+            boolean npcEnabled,
+            boolean radioEnabled,
+            boolean musicMatchStation,
+            boolean policeEnabled,
             int bottomMarginDp,
             int topMarginDp,
             int offsetMs,
             Alignment alignment,
-            LayoutPosition layout,
-            RadioLayout radioLayout,
-            MultiGroupMode multiGroupMode,
-            MultiGroupPriority multiGroupPriority) {
+            LayoutPosition layout) {
         for (Option option : Option.values()) indices[option.ordinal()] = option.index(prefs);
         this.alignment = alignment;
         this.layout = layout;
-        this.radioLayout = radioLayout;
-        this.multiGroupMode = multiGroupMode;
-        this.multiGroupPriority = multiGroupPriority;
         this.mode = mode;
         this.size = size;
+        this.radioSize = radioSize;
+        this.policeSize = policeSize;
+        this.npcEnabled = npcEnabled;
+        this.radioEnabled = radioEnabled;
+        this.musicMatchStation = musicMatchStation;
+        this.policeEnabled = policeEnabled;
         this.bottomMarginDp = bottomMarginDp;
         this.topMarginDp = topMarginDp;
         this.offsetMs = offsetMs;
@@ -164,23 +197,25 @@ final class CaptionAppearance {
     static CaptionAppearance read(Context context) {
         SharedPreferences prefs = preferences(context);
         int index = Math.max(0, Math.min(Size.values().length - 1, prefs.getInt("size", Size.MEDIUM.ordinal())));
+        int radioSz = Math.floorMod(prefs.getInt("radio_size", StreamSize.STANDARD.ordinal()), StreamSize.values().length);
+        int policeSz = Math.floorMod(prefs.getInt("police_size", PoliceCardSize.STANDARD.ordinal()), PoliceCardSize.values().length);
         int mode = Math.floorMod(prefs.getInt("caption_mode", DEFAULT_CAPTION_MODE), CaptionMode.values().length);
         int layout = Math.floorMod(prefs.getInt("layout_position", 0), LayoutPosition.values().length);
-        int radioLayout = Math.floorMod(prefs.getInt("radio_layout", 0), RadioLayout.values().length);
-        int multiMode = Math.floorMod(prefs.getInt("multi_group_mode", 0), MultiGroupMode.values().length);
-        int multiPriority = Math.floorMod(prefs.getInt("multi_group_priority", 0), MultiGroupPriority.values().length);
         return new CaptionAppearance(
                 prefs,
                 CaptionMode.values()[mode],
                 Size.values()[index],
+                StreamSize.values()[radioSz],
+                PoliceCardSize.values()[policeSz],
+                prefs.getBoolean("npc_enabled", true),
+                prefs.getBoolean("radio_enabled", true),
+                prefs.getBoolean("music_match_station", true),
+                prefs.getBoolean("police_enabled", true),
                 Math.max(0, Math.min(160, prefs.getInt("bottom_margin_dp", DEFAULT_BOTTOM_MARGIN_DP))),
                 Math.max(0, Math.min(160, prefs.getInt("top_margin_dp", DEFAULT_TOP_MARGIN_DP))),
                 Math.max(-500, Math.min(500, prefs.getInt("offset_ms", 0))),
                 Alignment.values()[Math.floorMod(prefs.getInt("alignment", 1), Alignment.values().length)],
-                LayoutPosition.values()[layout],
-                RadioLayout.values()[radioLayout],
-                MultiGroupMode.values()[multiMode],
-                MultiGroupPriority.values()[multiPriority]);
+                LayoutPosition.values()[layout]);
     }
 
     static void changeMode(Context context) {
@@ -201,6 +236,32 @@ final class CaptionAppearance {
         preferences(context).edit().putInt("size", next).apply();
     }
 
+    static void changeRadioSize(Context context, int direction) {
+        int next = Math.floorMod(read(context).radioSize.ordinal() + direction, StreamSize.values().length);
+        preferences(context).edit().putInt("radio_size", next).apply();
+    }
+
+    static void changePoliceSize(Context context, int direction) {
+        int next = Math.floorMod(read(context).policeSize.ordinal() + direction, PoliceCardSize.values().length);
+        preferences(context).edit().putInt("police_size", next).apply();
+    }
+
+    static void toggleNpcEnabled(Context context) {
+        preferences(context).edit().putBoolean("npc_enabled", !read(context).npcEnabled).apply();
+    }
+
+    static void toggleRadioEnabled(Context context) {
+        preferences(context).edit().putBoolean("radio_enabled", !read(context).radioEnabled).apply();
+    }
+
+    static void toggleMusicMatchStation(Context context) {
+        preferences(context).edit().putBoolean("music_match_station", !read(context).musicMatchStation).apply();
+    }
+
+    static void togglePoliceEnabled(Context context) {
+        preferences(context).edit().putBoolean("police_enabled", !read(context).policeEnabled).apply();
+    }
+
     static void changeAlignment(Context context, int direction) {
         int next = Math.floorMod(read(context).alignment.ordinal() + direction, Alignment.values().length);
         preferences(context).edit().putInt("alignment", next).apply();
@@ -211,27 +272,15 @@ final class CaptionAppearance {
         preferences(context).edit().putInt("layout_position", next).apply();
     }
 
-    static void changeRadioLayout(Context context, int direction) {
-        int next = Math.floorMod(read(context).radioLayout.ordinal() + direction, RadioLayout.values().length);
-        preferences(context).edit().putInt("radio_layout", next).apply();
-    }
-
-    static void changeMultiGroupMode(Context context, int direction) {
-        int next = Math.floorMod(read(context).multiGroupMode.ordinal() + direction, MultiGroupMode.values().length);
-        preferences(context).edit().putInt("multi_group_mode", next).apply();
-    }
-
-    static void changeMultiGroupPriority(Context context, int direction) {
-        int next = Math.floorMod(read(context).multiGroupPriority.ordinal() + direction, MultiGroupPriority.values().length);
-        preferences(context).edit().putInt("multi_group_priority", next).apply();
-    }
-
     static void restoreDefaults(Context context) {
         SharedPreferences.Editor editor = preferences(context).edit();
         for (Option option : Option.values()) editor.remove(option.key);
         editor.remove("alignment").remove("layout_position").remove("radio_layout")
                 .remove("multi_group_mode").remove("multi_group_priority")
                 .remove("caption_mode").remove("size")
+                .remove("radio_size").remove("police_size")
+                .remove("npc_enabled").remove("radio_enabled")
+                .remove("music_match_station").remove("police_enabled")
                 .remove("bottom_margin_dp").remove("top_margin_dp").remove("offset_ms").apply();
     }
 

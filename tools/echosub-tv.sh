@@ -2,15 +2,16 @@
 set -euo pipefail
 tv=${1:?用法 bash echosub-tv.sh 电视IP:5555 enable或disable}
 action=${2:-enable}
-pkg=com.gtaviradio.subtitles.tv
-service="$pkg/$pkg.TvAccessibilityService"
+pkg=io.github.njjnjjnjj.echosub.tv
+cls=com.gtaviradio.subtitles.tv
+service="$pkg/$cls.TvAccessibilityService"
 shell() { adb -s "$tv" shell "$@" | tr -d '\r'; }
 read_services() { shell settings --user 0 get secure enabled_accessibility_services; }
 
 case "$action" in
   enable)
     shell pm path "$pkg" | grep '^package:'
-    shell am start --user 0 -n "$pkg/$pkg.TvSubtitleActivity"
+    shell am start --user 0 -n "$pkg/$cls.TvSubtitleActivity"
     ;;
   disable) ;;
   *) echo '仅支持 enable 或 disable' >&2; exit 2 ;;

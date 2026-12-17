@@ -1,267 +1,150 @@
 <div align="center">
 
-# GTAVI Radio Subtitles · Android 离线副屏版
+# EchoSub TV · GTA VI 电视端离线字幕
 
-**基于本地离线声学指纹识别的 GTA 6 游戏音频双语字幕 Android 副屏应用**
+**基于本地离线声学指纹识别的 Android TV 游戏音频双语字幕分支版本**
 
-[![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
-[![Core](https://img.shields.io/badge/Engine-C%2B%2B20%20NDK-00599C?logo=cplusplus&logoColor=white)](DEV_GUIDE.md)
-[![UI](https://img.shields.io/badge/UI-Jetpack%20Compose%20OLED-4285F4?logo=jetpackcompose&logoColor=white)](DEV_GUIDE.md)
-[![Upstream](https://img.shields.io/badge/Powered%20by-Veyra--LocalizationPlus-FF4D8D)](https://github.com/liusihang/Veyra-LocalizationPlus)
-[![GitHub Stars](https://img.shields.io/github/stars/cuicui-V5/gtavi-radio-zh-android?style=social)](https://github.com/cuicui-V5/gtavi-radio-zh-android/stargazers)
-[![GitHub Release](https://img.shields.io/github/v/release/cuicui-V5/gtavi-radio-zh-android?color=blue)](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases)
-[![Website](https://img.shields.io/badge/官网-GitHub%20Pages-0EA5E9?logo=githubpages&logoColor=white)](https://cuicui-V5.github.io/gtavi-radio-zh-android/)
+[![Platform](https://img.shields.io/badge/Platform-Android%20TV%208.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com)
+[![Engine](https://img.shields.io/badge/Engine-C%2B%2B20%20NDK-00599C?logo=cplusplus&logoColor=white)](DEV_GUIDE.md)
+[![License](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
+[![Forked From](https://img.shields.io/badge/Forked%20From-cuicui--V5%2Fgtavi--radio--zh--android-6e5494)](https://github.com/cuicui-V5/gtavi-radio-zh-android)
+[![Upstream](https://img.shields.io/badge/Data%20%26%20Algo-Veyra--LocalizationPlus-FF4D8D)](https://github.com/liusihang/Veyra-LocalizationPlus)
 
 </div>
 
+> **分支说明**：本仓库为 [cuicui-V5/gtavi-radio-zh-android](https://github.com/cuicui-V5/gtavi-radio-zh-android) 的独立维护分支（应用包名 `io.github.njjnjjnjj.echosub.tv`，与上游隔离不互相覆盖）。**本项目专注于 Android TV 电视端 HDMI 直采场景，不提供、也不再维护手机端功能与手机端构建流程**，后续版本发布与打包均以 **TV APK** 为准。
+
 ---
 
-## EchoSub · Android TV 本地识别
+## 📺 TV 核心特性
 
-TV 版仅支持 HDMI 直采。原有验证设备为小米 MiTV-MFTP0（Android 9，HDMI 3）和 Redmi MiTV-MFFU1（Android 14，HDMI 2）。其他端口与机型取决于固件公开的 TV 输入和数字音频路由。
+- **HDMI 本地直采与离线识别**
+  - 直接采集电视 HDMI 输入的数字音频流（无需 PC 采集卡、无需 Remote Play、无需联网），由本地 `C++20 NDK` 声学指纹引擎毫秒级匹配。
+  - 原有验证机型为小米 `MiTV-MFTP0`（Android 9，HDMI 3）与 Redmi `MiTV-MFFU1`（Android 14，HDMI 2），其他机型与端口视系统固件开放的 TV 输入和数字音频路由而定。
+  - 支持连接状态优先选口与右侧静音画面预览（固件未开放预览时仍可正常选口）。
 
-1. 使用包含下文三套基础资源的 TV APK。将 PS5 接入对应端口，确保声音经 HDMI 输出。
-2. 按下文启用无障碍服务。在「字幕服务 → HDMI 信号源」按左右键选口，选择「启动 HDMI 直采识别」，允许录音并切回对应 HDMI 画面。更换端口后需再次启动。默认优先选择系统报告已连接的输入，多路连接时优先选择能确认的当前输入。右侧尝试静音预览，电视不开放预览时仍可选口。
-3. 小米电视在首页退出 5 秒后开始加载。首次使用要先解压资源。应用仅接收已核对路由的 HDMI 音频，在电视本地匹配电台、歌曲及 NPC 指纹。未匹配或当前没有字幕时，屏幕不显示文字。无需 Remote Play。
-4. 返回 EchoSub 首页会暂停识别，可调整字号、边距与时间偏移（正值延后）。选择「停止字幕」结束服务。系统信号源标记有可能保留上次输入，结束游戏后建议主动停止。
+- **四库同步追踪与电台歌词流**
+  - **基础内置库**（随 TV APK 打包）：**电台节目 (`radio`)**、**电台音乐 (`music`)**、**路人 NPC 对话 (`npc`)**（含 `conversations.bin` 对话上下文收敛）。
+  - **可选警用扩展包 (`police`)**：支持通过 **U 盘自动扫描 / 文件选择器** 或 **电视端局域网网页扫码上传** 导入 `police_pack.zip`（约 2.1 GB），在画面左侧显示独立警方无线电卡片。
+  - **右侧电台与音乐歌词流**：识别电台或曲目时可在右侧独立展示常驻歌词流，内置 **22 个 GTA VI 电台方形台标** 与 **661 首曲目归属映射**，并支持与主字幕合并/堆叠及分组优先级设置。
 
-在右侧「字幕语言」按确认键，依次切换双语同一行、仅中文、仅原文、双语上下行。缺少翻译时保留可用文本。默认底部边距为 0 dp，已调整过边距的设备沿用原值。单行模式自动缩小长句，仍放不下时省略末尾，可改用上下行。
+- **电视遥控器交互与分区域字幕外观**
+  - 专为 D-Pad 遥控器及手柄（L1/R1 切页、A/B 确认返回）优化，内置 4 步首次引导与 **15 秒全屏实测预览**（全屏 16:9 HUD 线框动态演示电台台标切换、歌词滚动与警方无线电，屏幕正中显示倒计时，按任意键随时退出）。
+  - 字幕外观按 **通用设置 + 三大独立区域** 组织：
+    - **通用设置**：共用的字幕语言（双语同行 / 仅中文 / 仅原文 / 双语上下行）、通用文字颜色、行距、原文字号比例及 `±500 ms` HDMI 音画偏移。
+    - **NPC 对话区（主字幕）**：独立开关、底部 / 罗盘下方布局、边距、对齐、字号、颜色、描边、阴影与背景样式。
+    - **电台与音乐区（右侧歌词流）**：独立开关、**音乐匹配所属电台**（开启匹配台标，关闭则使用通用音乐图标）、字号、电台/音乐颜色与背景透明度。
+    - **警方无线电区（左上角卡片）**：独立开关、卡片大小（默认「标准（不侵入）」严格避开左上角游戏提示框，亦可选大号）、字体颜色、背景透明度与最短停留时长。
+  - 字幕使用内置 [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc)（Medium 500 / Bold 700），字体许可随包附在 [OFL.txt](app/src/tv/assets/fonts/OFL.txt)。
 
-电视字幕与预览使用内置的 [Noto Sans SC](https://github.com/google/fonts/tree/main/ofl/notosanssc)，正文为 Medium 500，来源标题为 Bold 700。选字参考 [GTA VI 简体中文官网](https://www.rockstargames.com/VI/zh-CN)，游戏内对白字体尚未确认。字体许可随包附在 [OFL.txt](app/src/tv/assets/fonts/OFL.txt)。
+---
 
-金色代表电台或音乐，优先显示曲目关联的电台名。薄荷绿代表路人，浅蓝代表警方电台。警方识别需另外具备对应的扩展库。预览中的「情感电台」仅为样例。
+## 🛠️ 安装与电视端配置
 
-部分 MiTV 固件即使显示已授予录音权限，也可能在 AppOps 中拒绝录音。若出现 `Cannot create AudioRecord`，在已授权的 ADB 主机上检查。仅当机主同意启用 HDMI 采集时执行授权命令，然后重新点击直采。
+### 1. 下载与安装
+前往本仓库的 **[Releases 页面](https://github.com/njjnjjnjj/gtavi-echosub/releases)** 下载 TV 安装包（`app-tv-release.apk`），通过 U 盘或 ADB 安装到电视：
+
+```powershell
+adb install -r app-tv-release.apk
+```
+
+### 2. 无障碍与录音权限配置
+字幕通过系统无障碍悬浮窗（`TYPE_ACCESSIBILITY_OVERLAY`）显示，服务不订阅无障碍事件，也不读取屏幕内容或按键。
+
+- **方式 A（系统设置直开）**：在「立即开始 → 授权管理 → 打开无障碍设置」中启用「EchoSub 字幕」。
+- **方式 B（本机 ADB 一键授权，适用于隐藏系统入口或无弹窗授权固件）**：
+  1. 在电视开发者选项中临时开启网络 ADB 调试（端口 `5555`）。
+  2. 在引导页或「授权管理 → 连接本机 ADB 授权」按确认，允许本机 `127.0.0.1:5555` 调试连接；授权成功后可关闭网络调试。
+- **方式 C（外部主机 ADB 脚本）**：若本机环回 ADB 受限，可在已连接电视的主机执行：
+  ```bash
+  bash tools/echosub-tv.sh <电视IP>:5555 enable
+  # 如需关闭
+  bash tools/echosub-tv.sh <电视IP>:5555 disable
+  ```
+
+若部分电视固件在系统已显示允许录音的情况下仍提示 `Cannot create AudioRecord`，可检查 AppOps 权限（仅在机主知情同意时执行）：
 
 ```bash
-TV=192.168.31.234:5555
-PKG=com.gtaviradio.subtitles.tv
-adb -s "$TV" shell appops get "$PKG" RECORD_AUDIO
+TV=<电视IP>:5555
+PKG=io.github.njjnjjnjj.echosub.tv
 adb -s "$TV" shell pm grant "$PKG" android.permission.RECORD_AUDIO
 adb -s "$TV" shell appops set "$PKG" RECORD_AUDIO allow
 ```
 
-若要撤销录音，先停止字幕，再执行 `adb -s "$TV" shell pm revoke "$PKG" android.permission.RECORD_AUDIO`。无障碍服务仅负责显示，无需授予普通悬浮窗权限。
-
-### TV 无障碍授权
-
-可直接在「字幕服务 → 授权管理 → 打开无障碍设置」中打开「EchoSub 字幕」，不需要 ADB。若固件隐藏了设置入口，或希望在服务被系统移除后方便恢复，可选用本机一次授权。
-
-1. 在可信网络中临时开启电视的网络 ADB 调试。在 EchoSub「字幕服务 → 授权管理」中选择「自动检测并授权」，阅读右侧提示后按确认。已连接服务时也可单独授权。
-2. EchoSub 通过 mDNS 查找本机公布的传统 ADB 端口，最多等待 4.5 秒。未发现或连接被拒绝时依次尝试 5555、匹配本机品牌、制造商、型号、设备代号和 Android 版本的已验证端口。仍不可用时可手动输入 1–65535，跳过已识别的 TLS 和配对端口。只有授权成功才保存端口，可在「系统设置 → ADB 调试信息」查看。ADB 客户端仅连接 `127.0.0.1`。仅开启 USB 调试无法提供网络端口。
-   若系统弹出调试确认框，只允许本次连接。TV 版使用临时密钥，尝试为当前用户的 EchoSub 授予 `WRITE_SECURE_SETTINGS`，随后断开。该权限可长期修改系统安全设置，应用仅用它将自身加入无障碍服务列表并开启无障碍总开关。
-3. 确认首页显示「已连接」后关闭 ADB 调试。若系统移除字幕服务配置且写入权限仍有效，点击「启用字幕无障碍服务」即可恢复。应用不会在后台自行重启被关闭的无障碍服务。
-4. 不支持本机 TCP ADB、仅提供无线配对码或禁止授予该权限的固件，请手动启用服务或使用下方外部脚本。写入权限与服务连接状态分开判断，授权成功不代表服务已经连接。
-
-如需撤销写入权限，可通过已授权的 ADB 主机执行以下命令（示例为主用户 0）。撤销写入权限不会关闭已启用的字幕服务，可在系统无障碍设置中单独关闭。
+如需撤销安全设置写入权限：
 
 ```bash
-adb shell pm revoke --user 0 com.gtaviradio.subtitles.tv android.permission.WRITE_SECURE_SETTINGS
+adb shell pm revoke --user 0 io.github.njjnjjnjj.echosub.tv android.permission.WRITE_SECURE_SETTINGS
 ```
 
-### 字幕设置与服务
+---
 
-- 在「字幕设置」使用上下键选择项目，左右键调整。右侧 HUD 用浅色边框标示字幕位置。距底部高度为 0–160 dp，每次调整 8 dp。水平对齐支持居左、居中和居右。
-- 可调整字号、文字颜色、描边和阴影。选择「双语上下行」后，还可以调整行距和原文字号比例（60%–100%）。
-- 「字幕背景」默认关闭。选择黑色、深灰、深蓝、深紫或白色后，可调整不透明度（20%–100%）。右侧 HUD 同步预览。
-- 字幕设置自动保存。HDMI 时间偏移范围为 ±500 ms，正值延后。恢复默认设置会重置位置、语言、文字样式、背景和时间偏移，保留授权和当前服务。
-- 在列表第一行按上键进入页签，左右切换，按下键返回列表。手柄 L1 / R1 或遥控器上页 / 下页键可直接切换。
-- 「字幕服务」提供 HDMI 选源、直采、停止字幕、授权管理。无障碍服务断开时停止识别。
-- 「系统设置」可查看系统信息、ADB 调试信息和应用版本。选择「恢复字幕默认设置」后，默认焦点在「取消」，向右选择「确认恢复」并按确认才会重置。
-- 自动检测失败后，使用左右键选位、上下键修改端口，或直接按遥控器数字键。按确认结束编辑，选择「连接并授权」再按确认。返回键逐级退出，未提交的输入会丢弃。
-- 字幕使用 `TYPE_ACCESSIBILITY_OVERLAY`，服务不订阅无障碍事件，也不获取屏幕内容或按键。「停止字幕」会保留无障碍授权。
+## 📦 TV 端构建与打包
 
-如果固件隐藏了系统入口且本机授权不可用，可在已连接电视的 Linux 主机上使用脚本（主用户 0）。将地址替换为电视地址，启用和关闭时分别执行对应命令。
+仓库不追踪大型二进制指纹库与字幕数据库（`resources/`、`*.bin`、`*.sqlite` 已在 `.gitignore` 中忽略）。构建任务 `syncBasePacks` 会自动调用 [tools/sync_upstream_packs.py](tools/sync_upstream_packs.py) 从上游 Release 拉取并转换基础库（`radio`、`music`、`npc`）。
 
-```bash
-bash tools/echosub-tv.sh 192.168.31.234:5555 enable
-bash tools/echosub-tv.sh 192.168.31.234:5555 disable
-```
+### 环境要求
+- **JDK 17+**（如 Android Studio 内置 JBR）
+- **Android SDK 34**、**NDK `28.2.13676358`**、**CMake `>= 3.22.1`**（Gradle 会自动匹配 SDK 中已安装的最高可用版本）
+- **Python 3.9+**（Windows 下若默认 `python` 指向 `WindowsApps` 占位符，构建脚本会自动跳过并探测 Conda/本地 Python，也可显式传 `-PpythonExe=<路径>` 或设置 `PYTHON_EXE` 环境变量）
 
-配置好 JDK 17 与下文所需的 Android SDK / NDK / CMake 后，在 Android Studio 的 **Build Variants** 中将 `app` 选择为 **tvDebug**。新导入项目默认选择 TV flavor；已打开过的项目可能保留旧的选择，需要手动切换。
-
-在仓库根目录通过 Gradle Wrapper 构建 TV 调试包并运行单元测试：
-
+### 克隆与编译 TV 包
 ```powershell
-.\gradlew.bat :app:assembleTvDebug :app:testTvDebugUnitTest --no-daemon
+git clone https://github.com/njjnjjnjj/gtavi-echosub.git
+cd gtavi-echosub
+
+# 如需手动预先同步基础库或同时构建警用扩展包：
+python tools/sync_upstream_packs.py
+python tools/sync_upstream_packs.py --with-police
+
+# 运行 TV 单元测试并构建 TV Debug 包
+.\gradlew.bat :app:testTvDebugUnitTest :app:assembleTvDebug --no-daemon
+
+# 构建 TV Release 包
+.\gradlew.bat :app:assembleTvRelease --no-daemon
 ```
 
-不要使用 `assemble` / `assembleDebug` 构建无资源包的 TV 调试版，它们会同时构建手机端，触发 `checkExternalPacks`；`tvRelease` 也需要资源包。
+- TV Debug 产物：`app/build/outputs/apk/tv/debug/app-tv-debug.apk`
+- TV Release 产物：`app/build/outputs/apk/tv/release/app-tv-release.apk`
+- 安装并启动 TV 版：
+  ```powershell
+  adb install -r app/build/outputs/apk/tv/debug/app-tv-debug.apk
+  adb shell am start -n io.github.njjnjjnjj.echosub.tv/com.gtaviradio.subtitles.tv.TvSubtitleActivity
+  ```
 
-构建前将 `base_packs.zip` 中的 `radio`、`music`、`npc` 三个目录解压至 `resources/apk_assets/packs/`，调试包就会包含真实指纹和字幕。缺少资源时仍可构建调试包使用局域网字幕，启动直采会显示缺少基础库。手机端和 TV Release 会在构建时检查资源。
+### Release 签名隔离配置
+`tvRelease` 默认优先读取本地未入库的 `keystore.properties`（放在仓库根目录或 `app/` 下）或环境变量，未配置时才回退到调试签名：
 
-```powershell
-adb install -r app/build/outputs/apk/tv/debug/app-tv-debug.apk
+```properties
+storeFile=path/to/your-release.jks
+storePassword=your-store-password
+keyAlias=your-alias
+keyPassword=your-key-password
 ```
 
-```powershell
-adb shell am start -n com.gtaviradio.subtitles.tv/com.gtaviradio.subtitles.tv.TvSubtitleActivity
-```
+也可通过环境变量 `ECHOSUB_STORE_FILE`、`ECHOSUB_STORE_PASSWORD`、`ECHOSUB_KEY_ALIAS`、`ECHOSUB_KEY_PASSWORD` 传入。请勿将正式发布密钥提交到公开仓库。
 
-连接电视或配置与当前 ABI（`arm64-v8a` / `armeabi-v7a`）兼容的设备后，可运行设备端参数与 D-Pad 导航测试：
-
-```powershell
-gradle connectedTvDebugAndroidTest --no-daemon
-```
+> 更多 C++20 引擎架构与二进制索引格式（`GSFPIDX1` / `WVT1` / `SPF1` / `GSCNV1`）说明请查阅 [DEV_GUIDE.md](DEV_GUIDE.md)。
 
 ---
 
-## 💡 项目缘起与特别致谢 (Credits & Acknowledgements)
+## 🙏 上游项目与特别致谢
 
-> **本项目的所有核心字幕数据库、声学指纹库与识别算法灵感均源自原作者 [liusihang](https://github.com/liusihang) 的开源项目 [Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus)（GameSub 插件）与 [Veyra](https://github.com/liusihang/Veyra-LocalizationPlus)！**
+- **直接上游**：[cuicui-V5/gtavi-radio-zh-android](https://github.com/cuicui-V5/gtavi-radio-zh-android)
+  - 原作者 **cuicui-V5** 完成了离线声学指纹引擎的 `C++20 NDK` 移植、HDMI 采集、无障碍双语字幕与 TV 基础架构。本仓库在其基础上作为独立 TV 分支继续演进。
+- **源头项目**：[liusihang/Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus)
+  - 原作者 **liusihang** 提出了核心声学指纹识别方案，并整理了海量电台、音乐、NPC 对话与警用无线电双语字幕及波形指纹数据库。
 
-- 📺 **灵感来源 B 站视频**：[https://www.bilibili.com/video/BV1fhCNzBEze/](https://www.bilibili.com/video/BV1fhCNzBEze/)
-- 原项目原本是为 PC 端采集卡插帧软件 **Veyra** 打造的实时游戏字幕插件。因为我不想折腾采集卡，希望直接把闲置手机放在屏幕前充当**零延迟、纯离线的副屏字幕机**，于是参考原项目的识别方案与算法思想，将引擎完整移植到了 Android 端。
-- **在此由衷感谢原作者付出的惊人工作量**：他为**数十万条乃至上百万条**游戏内音频（电台节目、电台音乐、路人 NPC 对话、以及海量警用无线电）整理了双语字幕、翻译润色并构建了极高精度的声学指纹与波形模板库——没有原作团队的底层积累，就没有这个手机副屏版！
-- 再次感谢 **Veyra** 与 **Veyra-LocalizationPlus**！如果你在 PC 上使用采集卡方案，强烈推荐直接使用原版项目。
-
----
-
-## ✨ 功能特性
-
-- **完全离线识别**：手机麦克风实时采集电视/音箱/手柄外放音频，本地 `C++20 NDK` 引擎毫秒级检索，**无需 PC 串流、无需联网、无云端 ASR 费用**。
-- **可选局域网字幕输出（网页和桌面接收器）**：
-  - **内置网页字幕服务器（HTTP + SSE）**：手机 App 内一键开启，局域网内任何电脑、平板或电视浏览器直接访问 `http://<手机IP>:18766` 即可同步看字幕（支持字号调节、全屏、`?transparent=1` OBS 透明背景叠加）。
-  - **UDP 推送**可将字幕推送到[桌面接收器](LAN_SUBTITLES.md)。
-- **四库同步覆盖 + 双域前景叠加**：
-  - 内置基础库（随 APK 开箱即用）：**电台节目 (`radio`)**、**电台音乐 (`music`)**、**路人 NPC 对话 (`npc`)**；
-  - 可选外部扩展包（App 内直接导入 `.zip`）：**警用电台 (`police`)**，涵盖 112 万余条警用语音变体（`durations.cache.bin` 缓存加速，二次加载约 `20–40ms` 秒开）；
-  - **双域独立跟踪**：背景锁定电台/音乐时，若识别到路人 NPC 或警用突发短语音，主区域立即前景切入对话字幕，播完自动无缝切回背景电台/歌词。
-- **全机型自适应多麦阵列与优雅降级（API 26–35+）**：
-  - **8 级采集探测阶梯 + 自愈哨兵**：自动识别旗舰多麦（4ch/3ch/`FRONT|BACK`）、三星 OneUI `@:both`、`AudioDeviceCallback` USB/耳麦热插拔与后台占位静音；遇到伪立体声镜像、驱动异常或超时自动拉黑并毫秒级降级，最保守百元机亦可用通用单麦兜底。
-  - **多麦波束与声学复原**：`48 kHz` `GCC-PHAT` 时延对齐波束成形、交叉谱相干去混响、`80 Hz` 防桌面震动高通、数字 `Soft Pre-AGC` 与 `MCRA` 在线稳态噪声维纳谱减。
-- **重度游戏场景与 NPC 上下文强化**：
-  - **`2.35s / 4.5s` 双尺度抗爆炸长窗** + **4 相位 STFT** + **4 子带均衡抽峰** + **TF-IDF 稀有度积分** + **热门桶 $O(\log K)$ 二分定向续命**；
-  - **完整 C++ 移植 `conversations.json` (`GSCNV1`)**：将 3.5 万+ 句 NPC 语音实时收敛至当前对话话题上下文（`<= 256` 候选）并支持文本共识跨话题预测，大幅提升长距离/低音量外放识别率；
-  - 针对警用电台新增 **3 频带包络 NCC (`verify_band_envelope_ncc`)** 声学复核与 `SPF1` 对齐修复，在保高灵敏度的同时严控误报；
-  - **算力与温控自适应调度**：依据 CPU 核心数与步进耗时动态平衡并发 Pass，防发热降频掉帧。
-- **OLED 副屏专属体验 & 开发者调试面板**：
-  - 纯黑省电背景、居中歌词式滚动字幕（支持手势上下拖拽回看，松手 1 秒自动归位）、无操作 3.5 秒自动隐藏控件；
-  - **按类型色彩区分 & 警用最短停留**：支持按库类型自动着色（电台纯白 / 音乐暖金 / NPC 薄荷绿 / 警用天蓝，可在设置切换或手动统一配色）；新增 **警用字幕最短停留时长**（默认 `4.0 秒`，`0~8 秒` 可调），防止短促无线电一闪而过来不及阅读；
-  - **居中状态防烧屏渐隐**：「信号丢失 / 监听中 / 切换节目中」在状态切换或触屏亮起 3.5 秒后自动 `fadeOut` 至 `#000000` 纯黑熄屏；
-  - **16 KB 页大小兼容 & 异常兜底加固**：原生库强制 `-Wl,-z,max-page-size=16384` 并启用 `useLegacyPackaging`，兼容小米 17 / Android 15–17 等 16 KB 内存页新机；JNI 全入口异常捕获与警用 ZIP 导入前置体积/CRC 校验提示；
-  - **内置调试面板（设置页入口）**：实时展示麦克风激活档位/黑名单/有效独立通道、命中视图与算法阶段、CPU/步进耗时及 250 行环形日志（含上次崩溃记录自动留存），支持**一键复制**方便排查调优。
+如果你在使用本分支时遇到问题，请在本仓库的 [Issues](https://github.com/njjnjjnjj/gtavi-echosub/issues) 反馈，避免将分支特有问题提交到上游仓库。
 
 ---
 
-## ⚠️ 识别效果说明与交流反馈
+## 📄 开源协议与许可声明
 
-由于本方案采用**手机麦克风实时收音**（而非采集卡/电脑内录的纯数字音频流），实际识别准确率与响应速度会受到多种物理条件的影响：
-- **外放音量大小**（特别是手柄扬声器声音较小时）
-- **音箱 / 电视 / 手柄与手机的摆放距离与朝向**
-- **手机本身的麦克风收音质量与降噪策略**
-- **游戏内的引擎轰鸣、枪声、环境杂音**
-
-因此，在复杂环境下识别效果**可能无法做到 100% 稳定或像 PC 采集卡方案那样精准**，敬请理解！建议将手机放在靠近发声源的位置，并可在 App 右上角 **设置** 中切换 **识别灵敏度**（默认「极限高敏」，亦可切回「增强均衡 / 标准省电」）、**麦克风策略**（自适应多麦阵列 / 强制单麦）、调节「麦克风增益」与「静音阈值」，或打开 **调试面板** 一键复制状态日志反馈问题。
-
-**非常欢迎大家在 Issues 中提出使用意见与改进建议，也热烈欢迎各位开发者 Fork / PR 参与二次开发与算法调优！**
-
----
-
-## 📥 下载与使用引导 (Releases)
-
-本项目的 **[Releases 页面](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases)** 分为 **APK 安装包** 与 **资源包** 两个独立发布版本，请按需下载：
-
-> **国内网盘分流下载（夸克网盘）**
-> - **链接**：[https://pan.quark.cn/s/598e614c31fb?pwd=cjbY](https://pan.quark.cn/s/598e614c31fb?pwd=cjbY)
-> - **提取码**：`cjbY`
-
-### 1. 普通玩家（直接装手机使用）
-- **基础使用（电台 / 音乐 / NPC 对话）**：
-  - 手机安装 **`APK` Release** 中的 `app-phone-release.apk`（早期版本名为 `app-release.apk`）即可，**已内置全部基础库，开箱即用**，无需下载 `base_packs.zip`。
-  - 在手机「设置 → 局域网字幕输出」开启内置网页字幕后，可用电视浏览器观看。
-- **想要警用电台 (`police`)**：
-  - 只需再从 **`资源包` Release** 中单独下载 **`police_pack.zip`**（约 `1.87 GB` / 解压约 `2.1 GB`），**务必完整下载到手机本地存储**后再选择导入（若提示 `invalid entry CRC` / `invalid distance code` 或体积过小，说明下载不完整或网盘未落盘）；
-  - 打开 App 右上角 **设置 → 外部扩展包 · 警用电台**，点击 **「选择 police_pack.zip 导入」** 即可。
-
-### 2. 二次开发者（克隆源码编译）
-- 需要从 **`资源包` Release** 下载 **`base_packs.zip`**（编译 APK 必需，若也要测试警用电台请把 `police_pack.zip` 也一并下载）。
-
----
-
-## 📜 更新日志 (Changelog)
-
-### v1.2.0 (`2026-12-15`) — 局域网网页字幕 · 警用驻留与色彩区分 · 16 KB 页及稳定性加固
-- **局域网网页字幕服务器（HTTP + SSE）**：App 内一键开启，局域网任意设备浏览器访问 `http://<手机IP>:18766` 即可同步看字幕，支持字号调节、全屏与 `?transparent=1` OBS 透明背景叠加。
-- **局域网 UDP 推送**支持桌面接收器。独立 TV APK 使用本机 HDMI 直采。
-- **警用最短停留与类型色彩区分**：警用字幕默认最短驻留 `4.0 秒`（`0~8 秒` 可调）；支持按库类型自动着色（电台纯白 / 音乐暖金 / NPC 薄荷绿 / 警用天蓝）。
-- **16 KB 页对齐 & 稳定性加固**：原生库强制 `-Wl,-z,max-page-size=16384` 并启用 `useLegacyPackaging`，兼容小米 17 / Android 15–17 等新机；新增 JNI 异常捕获、`WVT1`/`SPF1` 边界校验、`last_crash.txt` 崩溃日志留存及警用 ZIP 导入前置体积/CRC 校验提示。
-
-### v1.1.1 (`2026-12-07`) — 居中状态 OLED 防烧屏渐隐修复
-- 「信号丢失 / 监听中 / 切换节目中」居中提示在状态切换或触屏唤醒 `3.5 秒` 后自动 `fadeOut` 至 `#000000` 纯黑熄屏，降低 OLED 烧屏风险。
-
-### v1.1.0 (`2026-12-07`) — 多麦阵列与外放极限识别升级
-- **8 级多麦探测阶梯与自愈哨兵**：自动适配旗舰多麦、三星 OneUI `@:both` 与通用单麦兜底，支持 `GCC-PHAT` 时延对齐波束成形与 `MCRA` 在线稳态噪声维纳谱减。
-- **NPC 上下文与警用防误报**：完整 C++ 移植 `conversations.json` (`GSCNV1`) 话题收敛与跨话题预测；新增警用 **3 频带包络 NCC** 声学复核与 `SPF1` 对齐修复。
-- **内置调试面板**：设置页可查看麦克风档位、有效通道、命中阶段、耗时及 250 行环形日志，支持一键复制。
-
-### packs-v1.0.0 (`2026-12-06`) — 离线指纹与字幕资源包
-- 发布 `base_packs.zip`（开发者源码编译用）与 `police_pack.zip`（玩家导入用，含 112 万+ 警用语音指纹，Deflate 压缩至 `1.87 GB`）。
-
-### v1.0.0 (`2026-12-06`) — 首个公开版本
-- 基于 `C++20 NDK` 声学指纹引擎与 Jetpack Compose 纯黑 OLED 副屏 UI，内置电台 (`radio`)、音乐 (`music`)、NPC (`npc`) 三大基础库，支持双域前景叠加与手势回看。
-
----
-
-## 🚀 二次开发与快速构建教程
-
-> 完整的 C++20 引擎架构、二进制格式（`GSFPIDX1` / `WVT1` / `SPF1`）、JNI 协议及调试踩坑记录，请直接查阅 **[开发技术文档 DEV_GUIDE.md](DEV_GUIDE.md)**（专为开发者与 AI 助手编写）。
-
-为了保持 Git 仓库轻量（`< 150 KB`），所有大型二进制指纹库与字幕数据库（`*.bin` / `*.sqlite` / `resources/`）均**未提交到 Git**。
-
-### 1. 克隆仓库并下载资源包
-
-1. 克隆本项目代码：
-   ```bash
-   git clone https://github.com/cuicui-V5/gtavi-radio-zh-android.git
-   cd gtavi-radio-zh-android
-   ```
-2. 从上游 [基础包发布页](https://github.com/cuicui-V5/gtavi-radio-zh-android/releases/tag/packs-v1.0.0) 下载 `base_packs.zip`，将三个目录解压到 `resources/apk_assets/packs/`，保证目录结构如下：
-   ```text
-   resources/
-   └── apk_assets/
-       └── packs/
-           ├── radio/   (fp_index.bin, subtitles.sqlite, manifest.json)
-           ├── music/   (fp_index.bin, subtitles.sqlite, manifest.json)
-           └── npc/     (fp_index.bin, subtitles.sqlite, manifest.json，可选 conversations.bin)
-   ```
-   *(可选)* 若你本地已有原作者的 `GameSub` 完整包，也可以直接用 `tools/import_gamesub_pack.py` 与 `tools/build_police_pack.py` 一键生成上述资源及 `police_pack.zip`（详见 [DEV_GUIDE.md](DEV_GUIDE.md)）。
-
-### 2. 编译 APK
-
-配置好 JDK 17、Android SDK 34、NDK `28.2.13676358` 与 CMake `3.31.6` 后执行：
-
-```powershell
-$env:JAVA_HOME = "D:\Android\jdk-17"
-$env:ANDROID_HOME = "D:\Android\sdk"
-D:\Android\gradle-8.5\bin\gradle.bat assemblePhoneDebug assemblePhoneRelease assembleTvRelease --no-daemon
-```
-
-编译产物位于：
-- 手机调试版 `app/build/outputs/apk/phone/debug/app-phone-debug.apk`
-- 手机发布版 `app/build/outputs/apk/phone/release/app-phone-release.apk`
-- 电视发布版 `app/build/outputs/apk/tv/release/app-tv-release.apk`
-
-### 3. 安装到手机
-
-```powershell
-# 建议携带 --user 0，避免在支持应用分身的机型（如三星 One UI）上出现重复图标
-adb install -r --user 0 app/build/outputs/apk/phone/debug/app-phone-debug.apk
-```
-
-如需启用**警用电台 (`police`)**，从 Releases 下载 `police_pack.zip` 拷入手机后，在 App 右上角 **设置 → 外部扩展包** 中选择该 `.zip` 导入即可。
-
----
-
-## ⭐ Star 统计
-
-如果这个副屏移植项目帮到了你，欢迎点个 **Star** 支持一下（也别忘了去给原作者的 [Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus) 点个 Star！）：
-
-[![Star History Chart](https://api.star-history.com/svg?repos=cuicui-V5/gtavi-radio-zh-android&type=Date)](https://star-history.com/#cuicui-V5/gtavi-radio-zh-android&Date)
-
----
-
-## 📄 开源协议与致谢声明
-
-- 声学指纹与字幕资源格式遵循上游项目 [Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus) 的开源协议与署名要求。
-- 再次向 **liusihang**、**Veyra** 及所有参与字幕听译润色的贡献者致以最诚挚的感谢！
+- **本仓库协议**：采用 **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)** 开源发布。
+  - 源头项目 [Veyra-LocalizationPlus](https://github.com/liusihang/Veyra-LocalizationPlus) 同为 **GPL-3.0**；直接上游 [gtavi-radio-zh-android](https://github.com/cuicui-V5/gtavi-radio-zh-android) 仓库当前未附带独立 `LICENSE` 文件，其声明声学指纹与字幕资源格式遵循 `Veyra-LocalizationPlus` 的开源协议与署名要求。
+  - 允许自由使用、研究、修改与二次开发；任何基于本项目的修改版或衍生 APK 在对外分发时，必须同样遵循 **GPL-3.0** 公开完整源代码，并保留原作者与上游项目署名声明。
+- **免费开源提醒**：本项目为免费开源的社区工具，无任何付费授权、收费版本或官方代装服务，请勿通过付费渠道购买或倒卖安装包。
+- **内置字体与第三方组件**：
+  - **Noto Sans SC**：遵循 **SIL Open Font License 1.1**，完整许可文本见 [app/src/tv/assets/fonts/OFL.txt](app/src/tv/assets/fonts/OFL.txt)。
+  - **Dadb**、**ZXing Core**、**AndroidX / Jetpack / Kotlin**：均遵循 **Apache License 2.0**（详情可在 TV App 内「系统 → 开源许可与致谢」查看）。

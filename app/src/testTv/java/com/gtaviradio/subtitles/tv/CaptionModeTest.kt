@@ -97,6 +97,12 @@ class CaptionModeTest {
             assertEquals("Kuku-Cha Ku-Cha", info.title)
             assertEquals("Radio La Ola", info.subtitle)
             assertEquals("la_ola.webp", info.iconAsset)
+
+            val generic = StationBranding.resolve(song, matchMusicToStation = false)
+            assertEquals("Kuku-Cha Ku-Cha", generic.title)
+            assertEquals("HANSEL Y RAUL", generic.subtitle)
+            assertNull(generic.iconAsset)
+            assertEquals(StreamFallbackIcon.MUSIC, generic.fallbackIcon)
         } finally {
             StationBranding.setSongStationMapForTest(null)
         }

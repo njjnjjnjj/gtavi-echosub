@@ -54,21 +54,31 @@ class TvSubtitleActivity : ComponentActivity() {
     private lateinit var language: SettingsRow
     private lateinit var size: SettingsRow
     private val styleRows = mutableMapOf<Option, SettingsRow>()
+    private lateinit var npcEnabledRow: SettingsRow
     private lateinit var alignment: SettingsRow
     private lateinit var layoutRow: SettingsRow
-    private lateinit var radioLayoutRow: SettingsRow
     private lateinit var margin: SettingsRow
-    private lateinit var multiModeRow: SettingsRow
-    private lateinit var multiPriorityRow: SettingsRow
+    private lateinit var radioEnabledRow: SettingsRow
+    private lateinit var musicMatchRow: SettingsRow
+    private lateinit var radioSizeRow: SettingsRow
+    private lateinit var policeEnabledRow: SettingsRow
+    private lateinit var policeSizeRow: SettingsRow
     private lateinit var offset: SettingsRow
     private lateinit var testOverlayRow: SettingsRow
     private lateinit var preview: CaptionHudView
-    private enum class Menu { SERVICE, DISPLAY, SYSTEM, ACCESS, ONBOARDING, POLICE }
+    private var fullscreenOverlay: FrameLayout? = null
+    private var fullscreenHud: CaptionHudView? = null
+    private var fullscreenCountdown: TextView? = null
+    private var fullscreenTicker: Runnable? = null
+    private val fullscreenHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var fullscreenPreviewActive = false
+    private enum class Menu { SERVICE, DISPLAY, SYSTEM, ACCESS, ONBOARDING, POLICE, LICENSES }
     private var selectedPage = Menu.SERVICE
     private lateinit var switchPage: (Menu) -> Unit
     private lateinit var accessOrigin: SettingsRow
     private var accessReturnPage = Menu.SERVICE
     private var policeReturnPage = Menu.SYSTEM
+    private var licensesReturnPage = Menu.SYSTEM
     private var onboardingReturnPage: Menu? = null
     private var onboardingReturnRow: SettingsRow? = null
     private var focusedRow: SettingsRow? = null
@@ -88,6 +98,7 @@ class TvSubtitleActivity : ComponentActivity() {
     private var uploadUrl: String? = null
     private var policeBusy = false
     private lateinit var policeRow: SettingsRow
+    private lateinit var licensesRow: SettingsRow
     private lateinit var policeLanRow: SettingsRow
     private lateinit var policeRemoveRow: SettingsRow
     private var message = ""
@@ -272,9 +283,10 @@ class TvSubtitleActivity : ComponentActivity() {
         val access = column()
         val onboarding = column()
         val police = column()
+        val licenses = column()
         val footer = RemoteGuideView(this)
         root.addView(footer, LinearLayout.LayoutParams(-1, -2).apply { topMargin = px(4) })
-        val panels = listOf(service, display, system, access, onboarding, police).map { content ->
+        val panels = listOf(service, display, system, access, onboarding, police, licenses).map { content ->
             ScrollView(this).apply {
                 isFocusable = false
                 visibility = View.GONE
@@ -300,7 +312,10 @@ class TvSubtitleActivity : ComponentActivity() {
             current?.isSelected = false
             if (item.parent !== choices && choices.visibility == View.VISIBLE) dismissChoices()
             if (item !== policeLanRow && !policeBusy) {
-                stopUploadServer()
+                fullscreenTicker?.let { fullscreenHandler.removeCallbacks(it) }
+        fullscreenTicker = null
+        fullscreenHud?.stopDemo()
+        stopUploadServer()
             }
             if (current !== item && !authorizing && !policeBusy) {
                 message = ""
@@ -319,7 +334,7 @@ class TvSubtitleActivity : ComponentActivity() {
                 item.parent === choices -> "取消"
                 selectedPage == Menu.ONBOARDING && onboardingStep > 0 -> "上一步"
                 selectedPage == Menu.ONBOARDING && onboardingReturnPage != null -> "返回系统"
-                selectedPage == Menu.ACCESS || selectedPage == Menu.POLICE -> "返回上一级"
+                selectedPage == Menu.ACCESS || selectedPage == Menu.POLICE || selectedPage == Menu.LICENSES -> "返回上一级"
                 else -> "返回页签"
             }
             val actionHint = when {
@@ -327,12 +342,14 @@ class TvSubtitleActivity : ComponentActivity() {
                 item === source -> HintItem(HintIcon.DPAD_LR, "切换信号源")
                 item === start -> HintItem(HintIcon.DPAD_OK, "启动并切入画面")
                 item === stopRow -> HintItem(HintIcon.DPAD_OK, "停止识别")
-                item === manage || item === policeRow -> HintItem(HintIcon.DPAD_OK, "进入子菜单")
+                item === manage || item === policeRow || item === licensesRow -> HintItem(HintIcon.DPAD_OK, "进入子菜单")
                 item === rerunGuide -> HintItem(HintIcon.DPAD_OK, "进入引导")
                 item === openAccessRow -> HintItem(HintIcon.DPAD_OK, "打开设置")
                 item === reset -> HintItem(HintIcon.DPAD_OK, "恢复默认")
-                item === testOverlayRow -> HintItem(HintIcon.DPAD_OK, "屏幕实测")
-                item === indicatorRow || item === soundRow -> HintItem(HintIcon.DPAD_LR, "切换开关")
+                item === testOverlayRow -> HintItem(HintIcon.DPAD_OK, "全屏实测")
+                item === indicatorRow || item === soundRow ||
+                    item === npcEnabledRow || item === radioEnabledRow ||
+                    item === musicMatchRow || item === policeEnabledRow -> HintItem(HintIcon.DPAD_LR, "切换开关")
                 item.isAdjustable && selectedPage == Menu.DISPLAY -> HintItem(HintIcon.DPAD_LR, "调整（自动保存）")
                 item.isAdjustable -> HintItem(HintIcon.DPAD_LR, "调整")
                 item.hasOnClickListeners() -> HintItem(HintIcon.DPAD_OK, "执行")
@@ -368,68 +385,74 @@ class TvSubtitleActivity : ComponentActivity() {
             }
         }
         section(display, "画面实测")
-        testOverlayRow = row(display, "屏幕实测字幕", "在当前屏幕真实展示 4 秒主字幕、右侧电台歌词流、左侧警方无线电与 ES 角标，便于核对比例与动效。")
+        testOverlayRow = row(display, "屏幕实测字幕", "全屏展示 16:9 线框与三组独立字幕，演示 15 秒电台切换、歌词滚动与警方播报动态效果；按任意键退出。")
         testOverlayRow.setOnClickListener {
             sounds.playConfirm()
-            val renderer = TvAccessibilityService.createRenderer()
-            if (renderer == null || TvAccessibilityService.status.value == Status.DISCONNECTED) {
-                message = "请先在「授权管理」中开启 EchoSub 无障碍服务。"
-                updateStatus()
-            } else {
-                renderer.showTestOverlay(CaptionAppearance.read(this), 4000L)
-                message = "已在屏幕展示 4 秒实测字幕、右侧歌词流与警方无线电。"
-                updateStatus()
-            }
+            showFullscreenPreview()
         }
-        section(display, "字幕位置")
-        layoutRow = row(display, "字幕布局", "选择主字幕显示在屏幕底部，或上方罗盘下方区域。") {
-            CaptionAppearance.changeLayout(this, it)
-        }
-        radioLayoutRow = row(display, "电台与音乐位置", "选择将电台与音乐独立显示在右侧歌词流区域，或跟随主字幕显示。") {
-            CaptionAppearance.changeRadioLayout(this, it)
-        }
-        margin = row(display, "距底部高度", "左右键微调字幕边距，每次移动 8 dp。浅色边框标出字幕在画面中的位置。") {
-            CaptionAppearance.adjustMargin(this, it * 8)
-        }
-        alignment = row(display, "水平对齐", "选择居左、居中或居右。字幕会保留屏幕两侧的安全边距。") {
-            CaptionAppearance.changeAlignment(this, it)
-        }
-        section(display, "字幕样式")
-        language = row(display, "字幕语言", "选择中文、原文或双语。双语可以同一行显示，也可以上下排列。") {
+
+        section(display, "通用设置")
+        language = row(display, "字幕语言", "所有字幕区域共用的语言模式：中文、原文、双语同行或双语上下行。") {
             CaptionAppearance.changeMode(this, it)
-        }
-        size = row(display, "字幕字号", "调整字幕大小。长句会根据可用宽度自动缩小。") {
-            CaptionAppearance.changeSize(this, it)
         }
         fun style(option: Option, title: String, hint: String) {
             styleRows[option] = row(display, title, hint) {
                 CaptionAppearance.changeOption(this, option, it)
             }
         }
-        style(Option.TEXT_COLOR, "文字颜色", "调整字幕正文颜色。电台等来源标签保留各自的颜色。")
-        style(Option.OUTLINE, "文字描边", "调整黑色描边粗细。浅色画面上可加粗描边，让文字更清晰。")
-        style(Option.SHADOW, "文字阴影", "调整文字下方的阴影强度。关闭描边时也可使用阴影。")
-        style(Option.GAP, "行距", "调整双语上下行之间的距离，也适用于换行后的中文。")
-        style(Option.SOURCE_SIZE, "原文字号比例", "按中文字号的百分比调整下方原文的大小。")
-        section(display, "字幕背景")
-        style(Option.BACKGROUND, "背景颜色", "为字幕添加底色。选择关闭可完全透出画面。")
-        style(Option.OPACITY, "背景不透明度", "数值越高，透出的画面越少。100% 为纯色背景。")
-        section(display, "多组字幕")
-        multiModeRow = row(display, "多组字幕处理", "当电台与对话同时发声时，可选择仅显示一组或同时显示多组。") {
-            CaptionAppearance.changeMultiGroupMode(this, it)
-        }
-        multiPriorityRow = row(display, "多组字幕优先级", "同时存在电台与对话时，决定优先或上方显示的字幕来源。") {
-            CaptionAppearance.changeMultiGroupPriority(this, it)
-        }
-        section(display, "分组颜色")
-        style(Option.RADIO_COLOR, "电台字体颜色", "单独设置电台字幕的字体颜色，默认跟随通用文字颜色。")
-        style(Option.MUSIC_COLOR, "音乐字体颜色", "单独设置音乐字幕的字体颜色，默认跟随通用文字颜色。")
-        style(Option.NPC_COLOR, "对话字体颜色", "单独设置 NPC 对话字幕的字体颜色，默认跟随通用文字颜色。")
-        style(Option.POLICE_COLOR, "警方电台颜色", "单独设置警方电台字幕的字体颜色，默认跟随通用文字颜色。")
-        section(display, "音画同步")
-        offset = row(display, "HDMI 时间偏移", "每次调整 50 ms，正值延后，负值提前。切回 HDMI 后生效。") {
+        style(Option.TEXT_COLOR, "通用文字颜色", "各模块字体颜色设为「跟随通用」时使用的默认颜色。")
+        style(Option.GAP, "行距", "双语上下行显示时，中文与下方原文之间的距离。")
+        style(Option.SOURCE_SIZE, "原文字号比例", "双语上下行显示时，按中文字号百分比调整下方原文大小。")
+        offset = row(display, "HDMI 时间偏移", "每次调整 50 ms（±500 ms），正值延后，负值提前，对所有识别通道生效。") {
             CaptionAppearance.adjustOffset(this, it * 50)
         }
+
+        section(display, "NPC 对话区（主字幕）")
+        npcEnabledRow = row(display, "是否启用", "开启或关闭主字幕区的路人对话字幕显示。") {
+            CaptionAppearance.toggleNpcEnabled(this)
+        }.apply { isToggle = true }
+        layoutRow = row(display, "字幕布局", "选择主字幕显示在屏幕底部，或上方罗盘下方区域。") {
+            CaptionAppearance.changeLayout(this, it)
+        }
+        margin = row(display, "距底部高度", "左右键微调主字幕边距，每次移动 8 dp。") {
+            CaptionAppearance.adjustMargin(this, it * 8)
+        }
+        alignment = row(display, "水平对齐", "选择主字幕居左、居中或居右，保留屏幕两侧安全边距。") {
+            CaptionAppearance.changeAlignment(this, it)
+        }
+        size = row(display, "字号", "调整主字幕大小，长句会根据可用宽度自动缩小。") {
+            CaptionAppearance.changeSize(this, it)
+        }
+        style(Option.NPC_COLOR, "字体颜色", "单独设置对话字幕颜色，默认跟随通用文字颜色。")
+        style(Option.OUTLINE, "文字描边", "调整黑色描边粗细，浅色画面下可加粗提升对比度。")
+        style(Option.SHADOW, "文字阴影", "调整文字下方的阴影强度。")
+        style(Option.BACKGROUND, "背景颜色", "为主字幕添加底色；选择关闭可完全透出游戏画面。")
+        style(Option.OPACITY, "背景不透明度", "数值越高透出的画面越少，100% 为纯色背景。")
+
+        section(display, "电台与音乐区（右侧歌词流）")
+        radioEnabledRow = row(display, "是否启用", "开启或关闭屏幕右侧独立电台与音乐歌词流。") {
+            CaptionAppearance.toggleRadioEnabled(this)
+        }.apply { isToggle = true }
+        musicMatchRow = row(display, "音乐匹配所属电台", "开启时播放歌曲优先匹配对应 GTA VI 电台图标；关闭则使用通用音乐图标与歌手名。") {
+            CaptionAppearance.toggleMusicMatchStation(this)
+        }.apply { isToggle = true }
+        radioSizeRow = row(display, "字号", "单独调整右侧歌词流的整体文字大小。") {
+            CaptionAppearance.changeRadioSize(this, it)
+        }
+        style(Option.RADIO_COLOR, "电台字体颜色", "单独设置电台节目的字体颜色，默认跟随通用文字颜色。")
+        style(Option.MUSIC_COLOR, "音乐字体颜色", "单独设置歌曲歌词的字体颜色，默认跟随通用文字颜色。")
+        style(Option.RADIO_BG_OPACITY, "背景透明度", "调节右侧歌词流暗色渐变底板的透明度，关闭则仅保留文字与台标。")
+
+        section(display, "警方无线电区（左上角卡片）")
+        policeEnabledRow = row(display, "是否启用", "开启或关闭左上角警用频道识别与卡片显示（需已导入警用扩展包）。") {
+            CaptionAppearance.togglePoliceEnabled(this)
+        }.apply { isToggle = true }
+        policeSizeRow = row(display, "卡片大小", "默认「标准（不侵入）」严格限制在上方留白内不遮挡游戏提示框；「大号」提供更醒目的远距离阅读尺寸。") {
+            CaptionAppearance.changePoliceSize(this, it)
+        }
+        style(Option.POLICE_COLOR, "字体颜色", "单独设置卡片正文颜色，默认跟随通用文字颜色。")
+        style(Option.POLICE_BG_OPACITY, "背景透明度", "仅调整卡片背景透明度，边框与文字始终保持清晰不透明。")
+        style(Option.POLICE_HOLD_MS, "最短停留", "防止短促播报一闪而过；设为关闭则随语音结束立即消隐。")
         section(service, "EchoSub")
         start = row(service, "启动 EchoSub", "开启声音识别并切回所选 HDMI 画面。更换接口后请再次启动。")
         start.setOnClickListener { sounds.playConfirm(); prepareStart() }
@@ -457,7 +480,15 @@ class TvSubtitleActivity : ComponentActivity() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         policeRow = row(system, "警用电台扩展包", "可选扩展包（约 2.1 GB）。支持通过 U 盘导入或局域网网页上传 police_pack.zip。")
         policeRow.setOnClickListener { sounds.playConfirm(); switchPage(Menu.POLICE) }
-        row(system, "关于 EchoSub", "EchoSub   v$version\n\n在电视本地识别 HDMI 游戏音频，显示同步双语字幕。")
+        row(
+            system,
+            "关于 EchoSub",
+            "EchoSub TV   v$version\n包名：$packageName\n\n" +
+                "在电视本地识别 HDMI 游戏音频，显示同步双语字幕与右侧电台歌词流。\n" +
+                "基于上游开源项目独立维护，遵循 GNU GPL-3.0 协议开源。"
+        )
+        licensesRow = row(system, "开源许可与致谢", "查看 GNU GPL-3.0 协议、上游项目致谢、内置字体 OFL 1.1 及第三方组件许可。")
+        licensesRow.setOnClickListener { sounds.playConfirm(); switchPage(Menu.LICENSES) }
         section(system, "交互与引导")
         soundRow = row(system, "界面提示音", "开启或关闭遥控器移动与确认提示音。不影响 HDMI 声音识别。") {
             TvUiSounds.toggle(prefs)
@@ -704,7 +735,10 @@ class TvSubtitleActivity : ComponentActivity() {
         policeUsbRow.setOnClickListener {
             if (policeBusy) return@setOnClickListener
             sounds.playConfirm()
-            stopUploadServer()
+            fullscreenTicker?.let { fullscreenHandler.removeCallbacks(it) }
+        fullscreenTicker = null
+        fullscreenHud?.stopDemo()
+        stopUploadServer()
             val needReadPerm = Build.VERSION.SDK_INT < 33 &&
                 checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
             if (needReadPerm) {
@@ -770,7 +804,42 @@ class TvSubtitleActivity : ComponentActivity() {
                 updateStatus()
             }
         }
-        val firstRows = listOf(start, testOverlayRow, reset, permission, start, policeUsbRow)
+        section(licenses, "系统  /  开源许可与致谢")
+        val licensePrimaryRow = row(licenses, "本分支协议 (GNU GPL-3.0)", "")
+        details[licensePrimaryRow] = {
+            "EchoSub TV   v$version\n包名：$packageName\n仓库：github.com/njjnjjnjj/gtavi-echosub\n\n" +
+                "本分支基于 GNU General Public License v3.0 开源发布，允许研究、修改与二次开发；" +
+                "对外分发修改版或衍生 APK 时须同样以 GPL-3.0 公开全部源码。免费开源项目，谨防付费倒卖。"
+        }
+        section(licenses, "上游项目致谢")
+        val upstreamAndroidRow = row(licenses, "gtavi-radio-zh-android", "")
+        details[upstreamAndroidRow] = {
+            "直接上游 · 原作者：cuicui-V5\n仓库：github.com/cuicui-V5/gtavi-radio-zh-android\n\n" +
+                "提供 C++20 NDK 声学指纹引擎、HDMI 直采、无障碍双语字幕与 TV 基础架构。"
+        }
+        val upstreamGameSubRow = row(licenses, "Veyra-LocalizationPlus", "")
+        details[upstreamGameSubRow] = {
+            "源头项目 · 原作者：liusihang\n仓库：github.com/liusihang/Veyra-LocalizationPlus\n协议：GNU General Public License v3.0\n\n" +
+                "提供核心声学指纹方案、GameSub 双语字幕与指纹数据包。"
+        }
+        section(licenses, "字体与第三方开源组件")
+        val fontLicenseRow = row(licenses, "Noto Sans SC (SIL OFL 1.1)", "")
+        details[fontLicenseRow] = {
+            "Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.\n\n" +
+                "本应用内置 Noto Sans SC（Medium 500 / Bold 700）用于电视字幕与界面渲染，" +
+                "遵循 SIL Open Font License 1.1，完整许可文本随包附在 assets/fonts/OFL.txt。"
+        }
+        val thirdPartyRow = row(licenses, "Dadb & ZXing Core (Apache-2.0)", "")
+        details[thirdPartyRow] = {
+            "• dev.mobile:dadb — 本机网络 ADB 一次性授权连接（Apache License 2.0）\n" +
+                "• com.google.zxing:core — 局域网上传与设备诊断二维码生成（Apache License 2.0）"
+        }
+        val androidxRow = row(licenses, "AndroidX / Jetpack / Kotlin", "")
+        details[androidxRow] = {
+            "包含 AndroidX Core、Lifecycle、Activity、DataStore、SplashScreen 与 Kotlin 标准库及协程，" +
+                "均遵循 Apache License 2.0。"
+        }
+        val firstRows = listOf(start, testOverlayRow, reset, permission, start, policeUsbRow, licensePrimaryRow)
         val tabButtons = listOf("立即开始", "字幕外观", "系统").map { label ->
             SlantedTabView(this, label, px(14).toFloat(), px(5).toFloat()).apply {
                 isFocusable = true
@@ -840,14 +909,17 @@ class TvSubtitleActivity : ComponentActivity() {
                 if (previous != page && !authorizing) message = ""
                 val isGuide = page == Menu.ONBOARDING
                 tabs.visibility = if (isGuide) View.GONE else View.VISIBLE
-                val nested = page == Menu.ACCESS || page == Menu.POLICE
+                val nested = page == Menu.ACCESS || page == Menu.POLICE || page == Menu.LICENSES
                 val tab = when (page) {
                     Menu.ACCESS -> Menu.SERVICE.ordinal
-                    Menu.POLICE -> Menu.SYSTEM.ordinal
+                    Menu.POLICE, Menu.LICENSES -> Menu.SYSTEM.ordinal
                     else -> index
                 }
                 if (previous == Menu.POLICE && page != Menu.POLICE) {
-                    stopUploadServer()
+                    fullscreenTicker?.let { fullscreenHandler.removeCallbacks(it) }
+        fullscreenTicker = null
+        fullscreenHud?.stopDemo()
+        stopUploadServer()
                 }
                 if (focusRow) {
                     // Temporarily block tabButtons from stealing focus while hiding the outgoing panel.
@@ -866,6 +938,7 @@ class TvSubtitleActivity : ComponentActivity() {
                     val target = when {
                         page == accessReturnPage && previous == Menu.ACCESS -> accessOrigin
                         page == policeReturnPage && previous == Menu.POLICE -> policeRow
+                        page == licensesReturnPage && previous == Menu.LICENSES -> licensesRow
                         page == onboardingReturnPage && previous == Menu.ONBOARDING -> onboardingReturnRow ?: firstRows[index]
                         else -> firstRows[index]
                     }
@@ -893,7 +966,7 @@ class TvSubtitleActivity : ComponentActivity() {
                         suppressFocusSound = false
                     }
                 }
-                if (previous != page && (nested || previous == Menu.ACCESS || previous == Menu.POLICE)) {
+                if (previous != page && (nested || previous == Menu.ACCESS || previous == Menu.POLICE || previous == Menu.LICENSES)) {
                     panels[index].apply {
                         animate().cancel()
                         translationX = px(22) * if (previous.ordinal < index) 1f else -1f
@@ -948,12 +1021,18 @@ class TvSubtitleActivity : ComponentActivity() {
                 accessOrigin = if (current === start) start else manage
             } else if (page == Menu.POLICE && selectedPage != Menu.POLICE) {
                 policeReturnPage = selectedPage
+            } else if (page == Menu.LICENSES && selectedPage != Menu.LICENSES) {
+                licensesReturnPage = selectedPage
             }
             select(page, true)
         }
         accessOrigin = manage
         onBackPressedDispatcher.addCallback(this) {
             when {
+                fullscreenPreviewActive -> {
+                    sounds.playBack()
+                    hideFullscreenPreview()
+                }
                 choices.visibility == View.VISIBLE -> {
                     sounds.playBack()
                     cancelReset(true)
@@ -979,8 +1058,15 @@ class TvSubtitleActivity : ComponentActivity() {
                 }
                 selectedPage == Menu.POLICE -> {
                     sounds.playBack()
-                    stopUploadServer()
+                    fullscreenTicker?.let { fullscreenHandler.removeCallbacks(it) }
+        fullscreenTicker = null
+        fullscreenHud?.stopDemo()
+        stopUploadServer()
                     select(policeReturnPage, true)
+                }
+                selectedPage == Menu.LICENSES -> {
+                    sounds.playBack()
+                    select(licensesReturnPage, true)
                 }
                 tabButtons.none { it.hasFocus() } -> {
                     sounds.playBack()
@@ -997,6 +1083,43 @@ class TvSubtitleActivity : ComponentActivity() {
             }
         }
         host.addView(root, 0, FrameLayout.LayoutParams(-1, -1))
+        val fsHud = CaptionHudView(this).apply {
+            isClickable = false
+            isFocusable = false
+        }
+        val fsCountdown = text("", 15, true).apply {
+            gravity = Gravity.CENTER
+            setPadding(px(18), px(10), px(18), px(10))
+            background = GradientDrawable().apply {
+                setColor(0xD81B1124.toInt())
+                cornerRadius = px(12).toFloat()
+                setStroke(px(1).coerceAtLeast(2), 0xAAFF88B4.toInt())
+            }
+            isClickable = false
+            isFocusable = false
+        }
+        val fsOverlay = FrameLayout(this).apply {
+            setBackgroundColor(0xff120b18.toInt())
+            visibility = View.GONE
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                sounds.playBack()
+                hideFullscreenPreview()
+            }
+        }
+        val dm = resources.displayMetrics
+        val (hudW, hudH) = if (dm.widthPixels * 9 >= dm.heightPixels * 16) {
+            (dm.heightPixels * 16 / 9) to dm.heightPixels
+        } else {
+            dm.widthPixels to (dm.widthPixels * 9 / 16)
+        }
+        fsOverlay.addView(fsHud, FrameLayout.LayoutParams(hudW, hudH, Gravity.CENTER))
+        fsOverlay.addView(fsCountdown, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
+        host.addView(fsOverlay, FrameLayout.LayoutParams(-1, -1))
+        fullscreenOverlay = fsOverlay
+        fullscreenHud = fsHud
+        fullscreenCountdown = fsCountdown
         updateStatus()
         source.value = "正在检测…"
         select(initialPage, true)
@@ -1043,6 +1166,18 @@ class TvSubtitleActivity : ComponentActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (fullscreenPreviewActive) {
+            val code = event.keyCode
+            val isVolumeKey = code == KeyEvent.KEYCODE_VOLUME_UP ||
+                code == KeyEvent.KEYCODE_VOLUME_DOWN ||
+                code == KeyEvent.KEYCODE_VOLUME_MUTE
+            if (isVolumeKey) return super.dispatchKeyEvent(event)
+            if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+                sounds.playBack()
+                hideFullscreenPreview()
+            }
+            return true
+        }
         if (!::switchPage.isInitialized) return super.dispatchKeyEvent(event)
         val code = event.keyCode
         if (code == KeyEvent.KEYCODE_BUTTON_B) {
@@ -1163,7 +1298,60 @@ class TvSubtitleActivity : ComponentActivity() {
         updateStatus()
     }
 
+    private fun showFullscreenPreview() {
+        val overlay = fullscreenOverlay ?: return
+        val hud = fullscreenHud ?: return
+        val badge = fullscreenCountdown ?: return
+        hideFullscreenPreview(restoreFocus = false)
+        val settings = CaptionAppearance.read(this)
+        val durationMs = 15_000L
+        val endTimeMs = SystemClock.uptimeMillis() + durationMs
+        fullscreenPreviewActive = true
+        overlay.visibility = View.VISIBLE
+        overlay.requestFocus()
+
+        fun updateCountdown() {
+            val remainSec = (((endTimeMs - SystemClock.uptimeMillis()) + 999L) / 1000L).coerceAtLeast(1L)
+            badge.text = "$remainSec 秒\n按任意键退出"
+        }
+        updateCountdown()
+        val ticker = object : Runnable {
+            override fun run() {
+                if (!fullscreenPreviewActive) return
+                val remain = endTimeMs - SystemClock.uptimeMillis()
+                if (remain <= 0L) {
+                    hideFullscreenPreview()
+                    return
+                }
+                updateCountdown()
+                fullscreenHandler.postDelayed(this, 250L)
+            }
+        }
+        fullscreenTicker = ticker
+        fullscreenHandler.postDelayed(ticker, 250L)
+        hud.startDemo(settings, durationMs) {
+            if (fullscreenPreviewActive) hideFullscreenPreview()
+        }
+    }
+
+    private fun hideFullscreenPreview(restoreFocus: Boolean = true) {
+        fullscreenTicker?.let { fullscreenHandler.removeCallbacks(it) }
+        fullscreenTicker = null
+        fullscreenHud?.stopDemo()
+        fullscreenPreviewActive = false
+        fullscreenOverlay?.visibility = View.GONE
+        if (restoreFocus && ::testOverlayRow.isInitialized && selectedPage == Menu.DISPLAY) {
+            suppressFocusSound = true
+            try {
+                testOverlayRow.requestFocus()
+            } finally {
+                suppressFocusSound = false
+            }
+        }
+    }
+
     override fun onPause() {
+        if (fullscreenPreviewActive) hideFullscreenPreview(restoreFocus = false)
         if (::hdmiPreview.isInitialized) hdmiPreview.reset()
         prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         super.onPause()
@@ -1179,11 +1367,17 @@ class TvSubtitleActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        fullscreenTicker?.let { fullscreenHandler.removeCallbacks(it) }
+        fullscreenTicker = null
+        fullscreenHud?.stopDemo()
         stopUploadServer()
         TvSubtitleService.homeVisible.value = false
     }
 
     override fun onDestroy() {
+        fullscreenTicker?.let { fullscreenHandler.removeCallbacks(it) }
+        fullscreenTicker = null
+        fullscreenHud?.stopDemo()
         stopUploadServer()
         if (::sounds.isInitialized) sounds.release()
         super.onDestroy()
@@ -1265,16 +1459,35 @@ class TvSubtitleActivity : ComponentActivity() {
         refreshDetails()
         val settings = CaptionAppearance.read(this)
         language.value = "${settings.mode.label}    ${settings.mode.ordinal + 1} / ${CaptionMode.values().size}"
-        size.value = "${settings.size.label}    ${settings.size.ordinal + 1} / ${CaptionAppearance.Size.values().size}"
+        npcEnabledRow.toggleChecked = settings.npcEnabled
+        npcEnabledRow.value = if (settings.npcEnabled) "开启" else "关闭"
         layoutRow.value = settings.layout.label
-        radioLayoutRow.value = settings.radioLayout.label
-        alignment.value = settings.alignment.label
         margin.text = if (settings.layout == CaptionAppearance.LayoutPosition.BELOW_COMPASS) "距顶部高度" else "距底部高度"
         margin.value = "${settings.activeMarginDp()} dp"
-        val followMain = settings.radioLayout == CaptionAppearance.RadioLayout.FOLLOW_MAIN
-        multiModeRow.value = if (followMain) settings.multiGroupMode.label else "独立分流中"
-        multiPriorityRow.value = if (followMain) settings.multiGroupPriority.label else "独立分流中"
+        alignment.value = settings.alignment.label
+        size.value = "${settings.size.label}    ${settings.size.ordinal + 1} / ${CaptionAppearance.Size.values().size}"
+        radioEnabledRow.toggleChecked = settings.radioEnabled
+        radioEnabledRow.value = if (settings.radioEnabled) "开启" else "关闭"
+        musicMatchRow.toggleChecked = settings.musicMatchStation
+        musicMatchRow.value = if (settings.musicMatchStation) "开启" else "关闭"
+        radioSizeRow.value = "${settings.radioSize.label}    ${settings.radioSize.ordinal + 1} / ${CaptionAppearance.StreamSize.values().size}"
+        policeEnabledRow.toggleChecked = settings.policeEnabled
+        policeEnabledRow.value = if (settings.policeEnabled) "开启" else "关闭"
+        policeSizeRow.value = "${settings.policeSize.label}    ${settings.policeSize.ordinal + 1} / ${CaptionAppearance.PoliceCardSize.values().size}"
         offset.value = "${if (settings.offsetMs > 0) "+" else ""}${settings.offsetMs} ms"
+
+        val npcVis = if (settings.npcEnabled) View.VISIBLE else View.GONE
+        layoutRow.visibility = npcVis
+        margin.visibility = npcVis
+        alignment.visibility = npcVis
+        size.visibility = npcVis
+
+        val radioVis = if (settings.radioEnabled) View.VISIBLE else View.GONE
+        musicMatchRow.visibility = radioVis
+        radioSizeRow.visibility = radioVis
+
+        val policeVis = if (settings.policeEnabled) View.VISIBLE else View.GONE
+        policeSizeRow.visibility = policeVis
         val soundOn = TvUiSounds.isEnabled(prefs)
         soundRow.toggleChecked = soundOn
         soundRow.value = if (soundOn) "开启" else "关闭"
@@ -1355,12 +1568,40 @@ class TvSubtitleActivity : ComponentActivity() {
             item.value = settings.label(option)
             val visible = when (option) {
                 Option.GAP, Option.SOURCE_SIZE -> settings.mode == CaptionMode.STACKED
-                Option.OPACITY -> settings.value(Option.BACKGROUND) != 0
+                Option.NPC_COLOR, Option.OUTLINE, Option.SHADOW, Option.BACKGROUND -> settings.npcEnabled
+                Option.OPACITY -> settings.npcEnabled && settings.value(Option.BACKGROUND) != 0
+                Option.RADIO_COLOR, Option.MUSIC_COLOR, Option.RADIO_BG_OPACITY -> settings.radioEnabled
+                Option.POLICE_COLOR, Option.POLICE_BG_OPACITY, Option.POLICE_HOLD_MS -> settings.policeEnabled
                 else -> true
             }
             item.visibility = if (visible) View.VISIBLE else View.GONE
         }
-        preview.update(settings)
+        val activeRegion = when {
+            selectedPage == Menu.DISPLAY && (
+                focusedRow === npcEnabledRow || focusedRow === layoutRow ||
+                    focusedRow === margin || focusedRow === alignment || focusedRow === size ||
+                    focusedRow === styleRows[Option.NPC_COLOR] || focusedRow === styleRows[Option.OUTLINE] ||
+                    focusedRow === styleRows[Option.SHADOW] || focusedRow === styleRows[Option.BACKGROUND] ||
+                    focusedRow === styleRows[Option.OPACITY]
+                ) -> PreviewFocusRegion.NPC
+            selectedPage == Menu.DISPLAY && (
+                focusedRow === radioEnabledRow || focusedRow === musicMatchRow ||
+                    focusedRow === radioSizeRow || focusedRow === styleRows[Option.RADIO_COLOR] ||
+                    focusedRow === styleRows[Option.MUSIC_COLOR] || focusedRow === styleRows[Option.RADIO_BG_OPACITY]
+                ) -> PreviewFocusRegion.RADIO
+            selectedPage == Menu.DISPLAY && (
+                focusedRow === policeEnabledRow || focusedRow === policeSizeRow ||
+                    focusedRow === styleRows[Option.POLICE_COLOR] || focusedRow === styleRows[Option.POLICE_BG_OPACITY] ||
+                    focusedRow === styleRows[Option.POLICE_HOLD_MS]
+                ) -> PreviewFocusRegion.POLICE
+            selectedPage == Menu.ONBOARDING && onboardingStep >= 2 -> PreviewFocusRegion.NPC
+            else -> PreviewFocusRegion.NONE
+        }
+        preview.update(
+            settings = settings,
+            previewMusicSample = focusedRow === musicMatchRow,
+            activeRegion = activeRegion
+        )
     }
 
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }

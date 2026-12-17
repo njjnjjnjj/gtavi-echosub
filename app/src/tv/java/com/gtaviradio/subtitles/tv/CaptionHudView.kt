@@ -4,10 +4,14 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+
+internal enum class PreviewFocusRegion { NONE, NPC, RADIO, POLICE }
 
 /** A 16:9 HUD with the same caption layout, scale and anchors as the accessibility window. */
 internal class CaptionHudView(context: Context) : View(context) {
@@ -17,6 +21,10 @@ internal class CaptionHudView(context: Context) : View(context) {
         strokeWidth = 1.0f
         strokeJoin = Paint.Join.ROUND
         strokeCap = Paint.Cap.ROUND
+    }
+    private val focusStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xffff88b4.toInt()
+        style = Paint.Style.STROKE
     }
     private val frameBorder = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0x77e6dce9.toInt()
@@ -72,19 +80,134 @@ internal class CaptionHudView(context: Context) : View(context) {
     private val sampleRadio = TvCaption("沿着海岸走。", "Follow the coast.")
         .tagged("radio", "Flash FM")
         .withMeta("", "Flash FM", "banter", "Flash FM")
+    private val sampleMusic = TvCaption("今夜别停下，跟着节奏摇摆。", "Don't stop tonight, move to the rhythm.")
+        .tagged("music", "♪ Kuku-Cha Ku-Cha")
+        .withMeta("♪ Kuku-Cha Ku-Cha", "HANSEL Y RAUL", "music", "Kuku-Cha Ku-Cha — HANSEL Y RAUL")
     private val sampleNpc = TvCaption("小心前面那辆车！", "Watch out for that car!").tagged("npc", "")
-    private val caption = CaptionView(context).apply { enableHudHighlight() }
-    private val radioStream = RadioStreamView(context)
+    private val samplePolice = TvCaption("所有单位注意，嫌疑车辆正沿海岸公路向北逃逸。", "All units, suspect heading north on coastal highway.")
+        .tagged("police", "")
+
+    private val caption = CaptionView(context)
+    private val radioStream = RadioStreamView(context).apply {
+        onInvalidate = { this@CaptionHudView.invalidate() }
+    }
+    private val policeCard = PoliceRadioView(context)
+    private val handler = Handler(Looper.getMainLooper())
+    private val scheduled = mutableListOf<Runnable>()
+    private var demoActive = false
+
+    private var activeFocusRegion = PreviewFocusRegion.NONE
+    private var showNpc = true
     private var showSideStream = true
+    private var showPoliceCard = true
     private var radioX = 0f
     private var radioY = 0f
+    private var radioBoxW = 0f
+    private var radioBoxH = 0f
+    private var policeX = 0f
+    private var policeY = 0f
+    private var policeBoxW = 0f
+    private var policeBoxH = 0f
     private var captionTop = 0f
     private var captionBottom = 0f
     private var topAligned = false
     private var screenWidth = 1f
     private var screenHeight = 1f
 
-    fun update(settings: CaptionAppearance) {
+    fun update(
+        settings: CaptionAppearance,
+        previewMusicSample: Boolean = false,
+        activeRegion: PreviewFocusRegion = PreviewFocusRegion.NONE
+    ) {
+        if (demoActive) return
+        activeFocusRegion = activeRegion
+        caption.setHudHighlight(activeRegion == PreviewFocusRegion.NPC)
+        val radioCue = if (previewMusicSample) sampleMusic else sampleRadio
+        applyFrame(
+            settings = settings,
+            npcCue = sampleNpc,
+            radioCue = radioCue,
+            policeCue = samplePolice,
+            animateRadio = false
+        )
+    }
+
+    fun startDemo(settings: CaptionAppearance, durationMs: Long = 15_000L, onFinished: () -> Unit = {}) {
+        stopDemo()
+        demoActive = true
+        activeFocusRegion = PreviewFocusRegion.NONE
+        caption.setHudHighlight(false)
+
+        val radioLyric2 = TvCaption("霓虹正在海滨大道上为你闪耀，欢迎回到 Flash FM。", "Neon is shining down Ocean Drive, welcome back to Flash FM.")
+            .tagged("radio", "Flash FM")
+            .withMeta("", "Flash FM", "banter", "Flash FM")
+        val stationSwitchWktt = TvCaption("各位听众晚上好，罪恶城的夜生活才刚刚开始。", "Good evening callers, Vice City nightlife is just getting started.")
+            .tagged("radio", "WKTT Talk Radio")
+            .withMeta("", "WKTT Talk Radio", "talk", "WKTT Talk Radio")
+        val npcLine2 = TvCaption("先别开枪，等我们甩掉后面的巡逻车再说！", "Hold your fire until we shake the patrol cars!")
+            .tagged("npc", "")
+        val npcLine3 = TvCaption("前面就是仓库入口，准备下车！", "Warehouse entrance ahead, get ready to bail!")
+            .tagged("npc", "")
+        val policeLine2 = TvCaption("空中单位正在接手追踪，请求地面封锁海滨大道。", "Air unit taking over pursuit, requesting coastal roadblock.")
+            .tagged("police", "")
+        val policeLine3 = TvCaption("嫌疑人驶入市区高架桥，注意保持视觉接触！", "Suspect entering downtown overpass, maintain visual!")
+            .tagged("police", "")
+        val policeLine4 = TvCaption("各单位注意，目标在港区仓库附近失去踪迹。", "All units, suspect last seen near the port warehouses.")
+            .tagged("police", "")
+
+        // 0.0s: Initial state (Flash FM + NPC + Police)
+        applyFrame(settings, sampleNpc, sampleRadio, samplePolice, animateRadio = false)
+
+        fun at(delayMs: Long, action: () -> Unit) {
+            if (delayMs >= durationMs) return
+            val task = Runnable {
+                if (demoActive) action()
+            }
+            scheduled.add(task)
+            handler.postDelayed(task, delayMs)
+        }
+
+        // 3.5s: Radio lyric scroll transition + NPC line 2 + Police dispatch 2
+        at(3500L) {
+            applyFrame(settings, npcLine2, radioLyric2, policeLine2, animateRadio = true)
+        }
+        // 7.0s: Switch to Music track (demonstrates Music-to-Station matching vs generic Music icon) + NPC pause + Police 3
+        at(7000L) {
+            applyFrame(settings, null, sampleMusic, policeLine3, animateRadio = true)
+        }
+        // 11.0s: Switch Radio station to WKTT Talk Radio (demonstrates channel logo switch) + NPC 3 + Police 4
+        at(11000L) {
+            applyFrame(settings, npcLine3, stationSwitchWktt, policeLine4, animateRadio = true)
+        }
+        val finishTask = Runnable {
+            if (demoActive) {
+                stopDemo()
+                onFinished()
+            }
+        }
+        scheduled.add(finishTask)
+        handler.postDelayed(finishTask, durationMs)
+    }
+
+    fun stopDemo() {
+        demoActive = false
+        for (task in scheduled) handler.removeCallbacks(task)
+        scheduled.clear()
+        radioStream.cancelAnimations()
+    }
+
+    override fun onDetachedFromWindow() {
+        stopDemo()
+        super.onDetachedFromWindow()
+    }
+
+    private fun applyFrame(
+        settings: CaptionAppearance,
+        npcCue: TvCaption?,
+        radioCue: TvCaption?,
+        policeCue: TvCaption?,
+        animateRadio: Boolean
+    ) {
         val display = resources.displayMetrics
         screenWidth = display.widthPixels.toFloat()
         screenHeight = display.heightPixels.toFloat()
@@ -92,29 +215,37 @@ internal class CaptionHudView(context: Context) : View(context) {
         topAligned = geometry.topAligned
         captionTop = geometry.margin.toFloat()
         captionBottom = screenHeight - geometry.margin
-        // Lay out at output resolution so font rounding and line wrapping match the overlay.
+
+        showNpc = settings.npcEnabled && npcCue != null && npcCue.text.isNotBlank()
         caption.layout(0, 0, geometry.width, geometry.height)
-        showSideStream = settings.radioLayout == CaptionAppearance.RadioLayout.SIDE_STREAM
+        if (showNpc) {
+            caption.setCaption(npcCue!!, settings, geometry.scale)
+        }
+
+        showSideStream = settings.radioEnabled && radioCue != null
+        val radioParams = CaptionRenderer.radioWindowParameters(display)
+        radioX = screenWidth - radioParams.x - radioParams.width
+        radioY = radioParams.y.toFloat()
+        radioBoxW = radioParams.width.toFloat()
+        radioBoxH = radioParams.height.toFloat()
         if (showSideStream) {
-            val radioParams = CaptionRenderer.radioWindowParameters(display)
             radioStream.layout(0, 0, radioParams.width, radioParams.height)
-            radioStream.setCaption(sampleRadio, settings, animate = false)
-            radioX = screenWidth - radioParams.x - radioParams.width
-            radioY = radioParams.y.toFloat()
+            radioStream.setCaption(radioCue!!, settings, animate = animateRadio)
         }
-        val radioFirst = settings.multiGroupPriority == CaptionAppearance.MultiGroupPriority.RADIO_FIRST
-        val first = if (radioFirst) sampleRadio else sampleNpc
-        val second = if (radioFirst) sampleNpc else sampleRadio
-        val cue = if (showSideStream) {
-            sampleNpc
-        } else if (settings.multiGroupMode == CaptionAppearance.MultiGroupMode.STACKED) {
-            first.copy(secondary = second)
-        } else {
-            sampleRadio
+
+        showPoliceCard = settings.policeEnabled && policeCue != null && policeCue.text.isNotBlank()
+        val policeParams = CaptionRenderer.policeWindowParameters(display, settings.policeSize)
+        policeX = policeParams.x.toFloat()
+        policeY = policeParams.y.toFloat()
+        policeBoxW = policeParams.width.toFloat()
+        policeBoxH = policeParams.height.toFloat()
+        if (showPoliceCard) {
+            policeCard.layout(0, 0, policeParams.width, policeParams.height)
+            policeCard.setCaption(policeCue!!, settings)
         }
-        caption.setCaption(cue, settings, geometry.scale)
+
         val edgeLabel = if (topAligned) "距顶部" else "距底部"
-        contentDescription = "字幕预览，${settings.layout.label}，${settings.radioLayout.label}，${settings.alignment.label}，$edgeLabel ${settings.activeMarginDp()} dp"
+        contentDescription = "字幕预览，${settings.layout.label}，${settings.alignment.label}，$edgeLabel ${settings.activeMarginDp()} dp"
         invalidate()
     }
 
@@ -218,16 +349,59 @@ internal class CaptionHudView(context: Context) : View(context) {
 
         canvas.save()
         canvas.scale(width / screenWidth, height / screenHeight)
+        if (showPoliceCard) {
+            canvas.save()
+            canvas.translate(policeX, policeY)
+            policeCard.draw(canvas)
+            canvas.restore()
+        }
         if (showSideStream) {
             canvas.save()
             canvas.translate(radioX, radioY)
             radioStream.draw(canvas)
             canvas.restore()
         }
-        val y = if (topAligned) captionTop else captionBottom - caption.height
-        canvas.translate((screenWidth - caption.width) / 2, y)
-        caption.draw(canvas)
+        if (showNpc) {
+            val y = if (topAligned) captionTop else captionBottom - caption.height
+            canvas.translate((screenWidth - caption.width) / 2, y)
+            caption.draw(canvas)
+        }
         canvas.restore()
+
+        if (activeFocusRegion != PreviewFocusRegion.NONE) {
+            canvas.save()
+            canvas.scale(width / screenWidth, height / screenHeight)
+            focusStroke.strokeWidth = maxOf(2.5f, screenWidth * 0.0022f)
+            val pad = screenWidth * 0.003f
+            val r = screenWidth * 0.006f
+            when (activeFocusRegion) {
+                PreviewFocusRegion.POLICE -> {
+                    val h = if (showPoliceCard) policeCard.cardHeight().coerceAtLeast(policeBoxH * 0.5f) else policeBoxH
+                    canvas.drawRoundRect(
+                        policeX - pad, policeY - pad,
+                        policeX + policeBoxW + pad, policeY + h + pad,
+                        r, r, focusStroke
+                    )
+                }
+                PreviewFocusRegion.RADIO -> {
+                    val h = if (showSideStream) radioStream.cardHeight().coerceAtLeast(radioBoxH * 0.35f) else radioBoxH * 0.45f
+                    canvas.drawRoundRect(
+                        radioX - pad, radioY - pad,
+                        radioX + radioBoxW + pad, radioY + h + pad,
+                        r, r, focusStroke
+                    )
+                }
+                PreviewFocusRegion.NPC -> if (!showNpc) {
+                    val boxW = screenWidth * 0.42f
+                    val boxH = screenHeight * 0.065f
+                    val left = (screenWidth - boxW) / 2f
+                    val top = if (topAligned) captionTop else (captionBottom - boxH)
+                    canvas.drawRoundRect(left, top, left + boxW, top + boxH, r, r, focusStroke)
+                }
+                PreviewFocusRegion.NONE -> Unit
+            }
+            canvas.restore()
+        }
         canvas.drawRect(0.8f, 0.8f, width - 0.8f, height - 0.8f, frameBorder)
     }
 }

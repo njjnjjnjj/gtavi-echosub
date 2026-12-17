@@ -73,7 +73,7 @@ internal object StationBranding {
         songStationMap = map
     }
 
-    fun resolve(cue: TvCaption, context: Context? = null): StationHeaderInfo {
+    fun resolve(cue: TvCaption, context: Context? = null, matchMusicToStation: Boolean = true): StationHeaderInfo {
         val zh = cue.stationZh.trim()
         val en = cue.stationEn.trim()
         val cat = cue.category.trim().lowercase()
@@ -83,8 +83,12 @@ internal object StationBranding {
                 .ifBlank { cue.trackTitle.substringBefore(" — ").trim() }
                 .ifBlank { cue.title.trimEnd('：', ':').ifBlank { "音乐" } }
             val artist = en.takeUnless { it.equals(cleanTitle, ignoreCase = true) }.orEmpty()
-            val mappedStation = cue.trackTitle.takeIf { it.isNotEmpty() }
-                ?.let { ensureSongStationMap(context)[it] }
+            val mappedStation = if (matchMusicToStation) {
+                cue.trackTitle.takeIf { it.isNotEmpty() }
+                    ?.let { ensureSongStationMap(context)[it] }
+            } else {
+                null
+            }
             val verifiedStation = mappedStation?.lowercase()?.let { VERIFIED_STATIONS[it] }
             if (mappedStation != null && verifiedStation != null) {
                 return StationHeaderInfo(

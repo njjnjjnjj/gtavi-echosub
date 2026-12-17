@@ -581,9 +581,10 @@ PoliceMatcher::WvtCheck PoliceMatcher::verify_wvt1(
     const int origin = static_cast<int>(std::llround(pos_sec * kRate)) - n;
     const int first = std::max(0, -origin) + radius;
     const int last = std::min(n, ref_len - origin) - radius;
+    constexpr double kMinWvtOverlapSec = 0.85;
     const double seconds = static_cast<double>(ref_len) / kRate;
-    const bool is_short = ref_len < static_cast<int>(std::llround((1.25 + 2.0 * 0.075) * kRate));
-    const double minimum = is_short ? std::min(1.25, std::max(0.30, 0.55 * seconds)) : 1.25;
+    const bool is_short = ref_len < static_cast<int>(std::llround((kMinWvtOverlapSec + 2.0 * 0.075) * kRate));
+    const double minimum = is_short ? std::min(kMinWvtOverlapSec, std::max(0.30, 0.55 * seconds)) : kMinWvtOverlapSec;
     if (last - first < static_cast<int>(std::llround(minimum * kRate))) return res;
 
     const int len = last - first;
@@ -722,8 +723,9 @@ PoliceMatcher::SpfCheck PoliceMatcher::verify_spf1(
     const int origin = static_cast<int>(std::llround(pos_sec * kRate)) - n;
     const int first = std::max(0, origin) + radius;
     const int last = std::min(n + origin, ref_samples) - radius;
-    const bool is_short = ref_samples < static_cast<int>(std::llround((1.25 + 2.0 * 0.075) * kRate));
-    const double minimum = is_short ? std::min(1.25, std::max(0.30, 0.55 * ref_samples / kRate)) : 1.25;
+    constexpr double kMinSpfOverlapSec = 0.85;
+    const bool is_short = ref_samples < static_cast<int>(std::llround((kMinSpfOverlapSec + 2.0 * 0.075) * kRate));
+    const double minimum = is_short ? std::min(kMinSpfOverlapSec, std::max(0.30, 0.55 * ref_samples / kRate)) : kMinSpfOverlapSec;
     if (last - first < static_cast<int>(std::llround(minimum * kRate))) return res;
 
     std::vector<uint32_t> used;
@@ -884,9 +886,10 @@ PoliceMatcher::EnvCheck PoliceMatcher::verify_band_envelope_ncc(
     const int origin = static_cast<int>(std::llround(pos_sec * kRate)) - n;
     const int first = std::max(0, -origin) + radius;
     const int last = std::min(n, ref_len - origin) - radius;
+    constexpr double kMinEnvOverlapSec = 0.85;
     const double seconds = static_cast<double>(ref_len) / kRate;
-    const bool is_short = ref_len < static_cast<int>(std::llround((1.10 + 2.0 * 0.12) * kRate));
-    const double minimum = is_short ? std::min(1.10, std::max(0.35, 0.55 * seconds)) : 1.10;
+    const bool is_short = ref_len < static_cast<int>(std::llround((kMinEnvOverlapSec + 2.0 * 0.12) * kRate));
+    const double minimum = is_short ? std::min(kMinEnvOverlapSec, std::max(0.35, 0.55 * seconds)) : kMinEnvOverlapSec;
     if (last - first < static_cast<int>(std::llround(minimum * kRate))) return res;
 
     const int len = last - first;

@@ -52,9 +52,13 @@ final class CaptionView extends View {
     private float scale;
     private final Paint background = new Paint(Paint.ANTI_ALIAS_FLAG);
     private Paint highlight;
+    private boolean highlightActive = false;
 
-    void enableHudHighlight() {
-        highlight = new Paint(Paint.ANTI_ALIAS_FLAG);
+    void setHudHighlight(boolean enabled) {
+        if (highlightActive == enabled) return;
+        highlightActive = enabled;
+        if (enabled && highlight == null) highlight = new Paint(Paint.ANTI_ALIAS_FLAG);
+        invalidate();
     }
 
     CaptionView(Context context) {
@@ -187,10 +191,10 @@ final class CaptionView extends View {
             background.setAlpha(255 * appearance.value(Option.OPACITY) / 100);
             canvas.drawRoundRect(left, -padding, right, h + padding, radius, radius, background);
         }
-        if (highlight != null) {
+        if (highlightActive && highlight != null) {
             highlight.setStyle(Paint.Style.STROKE);
             highlight.setStrokeWidth(3);
-            highlight.setColor(0xffe6dce9);
+            highlight.setColor(0xffff88b4);
             canvas.drawRoundRect(left, -padding, right, h + padding, radius, radius, highlight);
         }
         drawLine(canvas, blockObj.primary, primaryPaint, blockObj.textColor);

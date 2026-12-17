@@ -8,10 +8,13 @@ app/.cxx/
 *.ap_
 *.dex
 
-# Local IDE & SDK paths
+# Local IDE & SDK paths & private signing
 .idea/
 *.iml
 local.properties
+keystore.properties
+*.keystore
+*release*.jks
 .DS_Store
 Thumbs.db
 

@@ -79,11 +79,11 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
 
     fun show(caption: TvCaption, durationMs: Long? = null) {
         main.removeCallbacks(expire)
-        if (caption.text.isBlank()) {
+        val appearance = CaptionAppearance.read(context)
+        if (!appearance.npcEnabled || caption.text.isBlank()) {
             clear()
             return
         }
-        val appearance = CaptionAppearance.read(context)
         val geometry = CaptionGeometry(context.resources.displayMetrics, appearance)
         val window = windowParameters(geometry.width, geometry.height, geometry.margin, geometry.topAligned)
         val existing = view
@@ -100,13 +100,13 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
 
     fun showPolice(caption: TvCaption, durationMs: Long? = null) {
         main.removeCallbacks(expirePolice)
-        if (caption.text.isBlank()) {
+        val appearance = CaptionAppearance.read(context)
+        if (!appearance.policeEnabled || caption.text.isBlank()) {
             clearPolice()
             return
         }
-        val appearance = CaptionAppearance.read(context)
         val display = context.resources.displayMetrics
-        val window = policeWindowParameters(display)
+        val window = policeWindowParameters(display, appearance.policeSize)
         val existing = policeView
         if (existing == null) {
             val panel = PoliceRadioView(context)
@@ -121,6 +121,11 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
 
     fun showRadioStream(caption: TvCaption, durationMs: Long? = null, clearDelayMs: Long = 0L) {
         main.removeCallbacks(expireRadio)
+        val appearance = CaptionAppearance.read(context)
+        if (!appearance.radioEnabled) {
+            clearRadioStream(immediate = true)
+            return
+        }
         val hasHeader = caption.pack == "radio" || caption.pack == "music"
         if (caption.text.isBlank() && !hasHeader) {
             if (clearDelayMs > 0L && radioView != null) {
@@ -132,7 +137,6 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
             return
         }
         main.removeCallbacks(delayedRadioClear)
-        val appearance = CaptionAppearance.read(context)
         val display = context.resources.displayMetrics
         val window = radioWindowParameters(display)
         val existing = radioView
@@ -173,7 +177,7 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
         durationMs?.let { main.postDelayed(expireRadio, it) }
     }
 
-    fun showTestOverlay(appearance: CaptionAppearance, durationMs: Long = 4000L) {
+    fun showTestOverlay(appearance: CaptionAppearance, durationMs: Long = 15000L) {
         main.removeCallbacks(expireTest)
         testRadioNext?.let { main.removeCallbacks(it) }
         testRadioNext = null
@@ -188,27 +192,18 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
         val policeSample = TvCaption("所有单位注意，嫌疑车辆正沿海岸公路向北逃逸。", "All units, suspect heading north on coastal highway.")
             .tagged("police", "")
 
-        if (appearance.radioLayout == CaptionAppearance.RadioLayout.SIDE_STREAM) {
-            show(npcSample, durationMs)
+        if (appearance.npcEnabled) show(npcSample, durationMs) else clear()
+        if (appearance.radioEnabled) {
             showRadioStream(radioSample, durationMs)
             val next = Runnable {
-                if (testActive) showRadioStream(radioSampleNext, (durationMs - 1600L).coerceAtLeast(1000L))
+                if (testActive) showRadioStream(radioSampleNext, (durationMs - 2500L).coerceAtLeast(1000L))
             }
             testRadioNext = next
-            main.postDelayed(next, 1600L)
+            main.postDelayed(next, 2500L)
         } else {
             clearRadioStreamImmediate()
-            val radioFirst = appearance.multiGroupPriority == CaptionAppearance.MultiGroupPriority.RADIO_FIRST
-            val mainSample = if (appearance.multiGroupMode == CaptionAppearance.MultiGroupMode.STACKED) {
-                val first = if (radioFirst) radioSample else npcSample
-                val second = if (radioFirst) npcSample else radioSample
-                first.copy(secondary = second)
-            } else {
-                radioSample
-            }
-            show(mainSample, durationMs)
         }
-        showPolice(policeSample, durationMs)
+        if (appearance.policeEnabled) showPolice(policeSample, durationMs) else clearPolice()
         showIndicator()
         setIndicatorState(IndicatorState.LOCKED)
         main.postDelayed(expireTest, durationMs)
@@ -303,13 +298,16 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
             title = "GTA VI EchoSub indicator"
         }
 
-        fun policeWindowParameters(display: DisplayMetrics): WindowManager.LayoutParams {
+        fun policeWindowParameters(
+            display: DisplayMetrics,
+            cardSize: CaptionAppearance.PoliceCardSize = CaptionAppearance.PoliceCardSize.STANDARD
+        ): WindowManager.LayoutParams {
             val screenW = display.widthPixels.toFloat()
             val screenH = display.heightPixels.toFloat()
             val hudW = minOf(screenW, screenH * (16f / 9f))
             val hudH = minOf(screenH, screenW * (9f / 16f))
-            val panelW = (hudW * 0.232f).roundToInt().coerceAtLeast(1)
-            val panelMaxH = (hudH * 0.26f).roundToInt().coerceAtLeast(1)
+            val panelW = (hudW * cardSize.widthRatio).roundToInt().coerceAtLeast(1)
+            val panelMaxH = (hudH * cardSize.maxHeightRatio).roundToInt().coerceAtLeast(1)
             return WindowManager.LayoutParams(
                 panelW,
                 panelMaxH,
@@ -321,7 +319,7 @@ internal class CaptionRenderer(private val context: AccessibilityService) {
             ).apply {
                 gravity = Gravity.TOP or Gravity.START
                 x = (screenW * 0.0155f).roundToInt()
-                y = (screenH * 0.115f).roundToInt()
+                y = (screenH * 0.116f).roundToInt()
                 alpha = 1f
                 title = "GTA VI EchoSub dispatch"
             }
@@ -409,7 +407,10 @@ internal class RadioStreamView(context: Context) : View(context) {
     private var mainText = ""
     private var srcText = ""
     private var textColor = 0xF5FFFFFF.toInt()
+    private var fontScale = 1f
+    private var bgAlphaFactor = 1f
     private var currentKey = ""
+    var onInvalidate: (() -> Unit)? = null
 
     private var bodyLayout: StaticLayout? = null
     private var sourceLayout: StaticLayout? = null
@@ -450,17 +451,25 @@ internal class RadioStreamView(context: Context) : View(context) {
         val converted = cue.forMode(appearance.mode)
         val nextMain = converted.text.trim()
         val nextSrc = converted.source.trim()
-        val nextHeader = StationBranding.resolve(cue, context)
+        val nextHeader = StationBranding.resolve(cue, context, appearance.musicMatchStation)
         val configured = appearance.textColorForPack(cue.pack)
         val nextColor = if (configured == 0xFFFFFFFF.toInt()) 0xF5FFFFFF.toInt() else configured
+        val nextScale = appearance.radioSize.scale
+        val nextBgAlpha = appearance.radioBgAlphaFactor()
 
         // Instrumental / vocal-pause state: keep HUD + header persistent, linger previous lyric briefly
         if (nextMain.isBlank()) {
             val prevChannelKey = header?.channelKey
             val channelChanged = prevChannelKey != null && prevChannelKey != nextHeader.channelKey
+            val styleChanged = fontScale != nextScale || bgAlphaFactor != nextBgAlpha
             header = nextHeader
             logoBitmap = StationBranding.loadLogo(context, nextHeader.iconAsset)
             textColor = nextColor
+            fontScale = nextScale
+            bgAlphaFactor = nextBgAlpha
+            if (styleChanged && width > 0) {
+                buildLayout(width)
+            }
             if (channelChanged && animate && width > 0) {
                 startHeaderAnimation()
             }
@@ -473,7 +482,7 @@ internal class RadioStreamView(context: Context) : View(context) {
         }
 
         lingerHandler.removeCallbacks(clearLyricOnPause)
-        val nextKey = "${nextHeader.channelKey}|$nextMain|$nextSrc|$nextColor"
+        val nextKey = "${nextHeader.channelKey}|$nextMain|$nextSrc|$nextColor|$nextScale|$nextBgAlpha"
         if (nextKey == currentKey && bodyLayout != null) return
 
         val prevChannelKey = header?.channelKey
@@ -495,6 +504,8 @@ internal class RadioStreamView(context: Context) : View(context) {
         mainText = nextMain
         srcText = nextSrc
         textColor = nextColor
+        fontScale = nextScale
+        bgAlphaFactor = nextBgAlpha
         currentKey = nextKey
 
         buildLayout(width)
@@ -528,6 +539,11 @@ internal class RadioStreamView(context: Context) : View(context) {
         headerAnimator?.cancel()
         headerAnimator = null
         animate().cancel()
+    }
+
+    override fun invalidate() {
+        super.invalidate()
+        onInvalidate?.invoke()
     }
 
     override fun onDetachedFromWindow() {
@@ -577,6 +593,19 @@ internal class RadioStreamView(context: Context) : View(context) {
         }
     }
 
+    fun cardHeight(): Float {
+        if (header == null || width <= 0) return 0f
+        val boxW = width.toFloat()
+        val padTop = boxW * 0.026f
+        val padBot = boxW * 0.030f
+        val badgeSize = boxW * 0.074f
+        val headerGap = boxW * 0.018f
+        val viewportH = currentViewportHeight()
+        val hasViewport = viewportH > 0.5f || bodyLayout != null || prevBodyLayout != null
+        val bodyTop = padTop + badgeSize + if (hasViewport) headerGap else 0f
+        return (bodyTop + viewportH + padBot).coerceAtMost(height.toFloat())
+    }
+
     private fun currentViewportHeight(): Float {
         return (prevContentH + (targetContentH - prevContentH) * lineProgress).coerceAtLeast(0f)
     }
@@ -598,11 +627,11 @@ internal class RadioStreamView(context: Context) : View(context) {
         val padR = boxW * 0.036f
         val textW = (boxW - padL - padR).roundToInt().coerceAtLeast(1)
 
-        titlePaint.textSize = boxW * 0.048f
-        subPaint.textSize = boxW * 0.036f
-        dotPaint.textSize = boxW * 0.036f
-        bodyPaint.textSize = boxW * 0.061f
-        sourcePaint.textSize = boxW * 0.043f
+        titlePaint.textSize = boxW * 0.048f * fontScale
+        subPaint.textSize = boxW * 0.036f * fontScale
+        dotPaint.textSize = boxW * 0.036f * fontScale
+        bodyPaint.textSize = boxW * 0.061f * fontScale
+        sourcePaint.textSize = boxW * 0.043f * fontScale
 
         bodyLayout = StaticLayout.Builder.obtain(mainText, 0, mainText.length, bodyPaint, textW)
             .setAlignment(Layout.Alignment.ALIGN_OPPOSITE)
@@ -687,21 +716,25 @@ internal class RadioStreamView(context: Context) : View(context) {
         val availViewportH = (totalH - bodyTop - padBot).coerceAtLeast(0f)
 
         // 1. Soft right-to-left dark fade backdrop (zero hard border box)
-        bgRect.set(0f, 0f, boxW, totalH)
-        bgPath.reset()
-        bgPath.addRoundRect(
-            bgRect,
-            floatArrayOf(0f, 0f, bgCornerR, bgCornerR, bgCornerR, bgCornerR, 0f, 0f),
-            Path.Direction.CW
-        )
-        bgPaint.shader = LinearGradient(
-            boxW, 0f, 0f, 0f,
-            intArrayOf(0x8A12131A.toInt(), 0x4D1C1E28.toInt(), 0x001C1E28),
-            floatArrayOf(0f, 0.68f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawPath(bgPath, bgPaint)
-        bgPaint.shader = null
+        if (bgAlphaFactor > 0.01f) {
+            val a1 = ((0x8A * bgAlphaFactor).roundToInt().coerceIn(0, 255) shl 24) or 0x12131A
+            val a2 = ((0x4D * bgAlphaFactor).roundToInt().coerceIn(0, 255) shl 24) or 0x1C1E28
+            bgRect.set(0f, 0f, boxW, totalH)
+            bgPath.reset()
+            bgPath.addRoundRect(
+                bgRect,
+                floatArrayOf(0f, 0f, bgCornerR, bgCornerR, bgCornerR, bgCornerR, 0f, 0f),
+                Path.Direction.CW
+            )
+            bgPaint.shader = LinearGradient(
+                boxW, 0f, 0f, 0f,
+                intArrayOf(a1, a2, 0x001C1E28),
+                floatArrayOf(0f, 0.68f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(bgPath, bgPaint)
+            bgPaint.shader = null
+        }
 
         // 2. Calm static right-edge theme accent bar (no flash / no pulse)
         accentBarPaint.color = (hdr.accentColor and 0x00FFFFFF) or 0xCC000000.toInt()
@@ -862,7 +895,7 @@ internal class RadioStreamView(context: Context) : View(context) {
     }
 }
 
-private class PoliceRadioView(context: Context) : View(context) {
+internal class PoliceRadioView(context: Context) : View(context) {
     private val headerPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
         typeface = font(context, 700)
         color = 0xffffffff.toInt()
@@ -905,6 +938,8 @@ private class PoliceRadioView(context: Context) : View(context) {
     private var bodyLayout: StaticLayout? = null
     private var sourceLayout: StaticLayout? = null
     private var textColor = 0xf5ffffff.toInt()
+    private var fontScale = 1f
+    private var bgAlphaFactor = 1f
     private var mainText = ""
     private var srcText = ""
 
@@ -914,6 +949,8 @@ private class PoliceRadioView(context: Context) : View(context) {
         srcText = converted.source.trim()
         val configured = appearance.textColorForPack("police")
         textColor = if (configured == 0xffffffff.toInt()) 0xf5ffffff.toInt() else configured
+        fontScale = appearance.policeSize.textScale
+        bgAlphaFactor = appearance.policeBgAlphaFactor()
         buildLayout(width)
         invalidate()
     }
@@ -929,17 +966,17 @@ private class PoliceRadioView(context: Context) : View(context) {
             return
         }
         val boxW = w.toFloat()
-        val padH = boxW * 0.052f
+        val padH = boxW * 0.044f
         val textW = (boxW - 2f * padH).roundToInt().coerceAtLeast(1)
-        headerPaint.textSize = boxW * 0.055f
-        bodyPaint.textSize = boxW * 0.066f
-        sourcePaint.textSize = boxW * 0.048f
-        versionPaint.textSize = boxW * 0.032f
+        headerPaint.textSize = boxW * 0.043f * fontScale
+        bodyPaint.textSize = boxW * 0.050f * fontScale
+        sourcePaint.textSize = boxW * 0.038f * fontScale
+        versionPaint.textSize = boxW * 0.028f * fontScale
         bodyLayout = StaticLayout.Builder.obtain(mainText, 0, mainText.length, bodyPaint, textW)
             .setAlignment(Layout.Alignment.ALIGN_NORMAL)
             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
             .setIncludePad(false)
-            .setLineSpacing(boxW * 0.010f, 1f)
+            .setLineSpacing(boxW * 0.006f, 1f)
             .setMaxLines(if (srcText.isNotEmpty()) 2 else 3)
             .setEllipsize(TextUtils.TruncateAt.END)
             .build()
@@ -948,11 +985,27 @@ private class PoliceRadioView(context: Context) : View(context) {
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
                 .setIncludePad(false)
-                .setLineSpacing(boxW * 0.006f, 1f)
+                .setLineSpacing(boxW * 0.004f, 1f)
                 .setMaxLines(1)
                 .setEllipsize(TextUtils.TruncateAt.END)
                 .build()
         }
+    }
+
+    fun cardHeight(): Float {
+        val layout = bodyLayout ?: return 0f
+        val boxW = width.toFloat()
+        if (boxW <= 0f) return 0f
+        val padTop = boxW * 0.024f
+        val headerGap = boxW * 0.014f
+        val srcGap = boxW * 0.010f
+        val padBot = boxW * 0.024f
+        val badgeSize = boxW * 0.056f * fontScale
+        val headerTextH = headerPaint.fontMetrics.let { it.descent - it.ascent }
+        val headerRowH = maxOf(badgeSize, headerTextH)
+        val srcH = sourceLayout?.let { srcGap + it.height } ?: 0f
+        return (padTop + headerRowH + headerGap + layout.height + srcH + padBot)
+            .coerceAtMost(height.toFloat())
     }
 
     private fun drawWalkieTalkie(canvas: Canvas, cx: Float, cy: Float, size: Float, fgColor: Int, cutColor: Int) {
@@ -988,15 +1041,15 @@ private class PoliceRadioView(context: Context) : View(context) {
         val boxW = width.toFloat()
         if (boxW <= 0f) return
 
-        val padH = boxW * 0.052f
-        val padTop = boxW * 0.036f
-        val headerGap = boxW * 0.022f
-        val srcGap = boxW * 0.014f
-        val padBot = boxW * 0.040f
-        val radius = boxW * 0.042f
-        val badgeSize = boxW * 0.080f
-        val iconGap = boxW * 0.024f
-        val strokeW = maxOf(1f, boxW * 0.0032f)
+        val padH = boxW * 0.044f
+        val padTop = boxW * 0.024f
+        val headerGap = boxW * 0.014f
+        val srcGap = boxW * 0.010f
+        val padBot = boxW * 0.024f
+        val radius = boxW * 0.038f
+        val badgeSize = boxW * 0.056f * fontScale
+        val iconGap = boxW * 0.020f
+        val strokeW = maxOf(1f, boxW * 0.0030f)
 
         val headerTextH = headerPaint.fontMetrics.let { it.descent - it.ascent }
         val headerRowH = maxOf(badgeSize, headerTextH)
@@ -1007,45 +1060,52 @@ private class PoliceRadioView(context: Context) : View(context) {
         val inset = strokeW / 2f
         bgRect.set(inset, inset, boxW - inset, totalH - inset)
 
-        // Scheme A: Image 1 horizontal dark-slate-to-soft-plum-gray gradient + Image 4 translucent frosted feel
-        bgPaint.shader = LinearGradient(
-            0f, 0f, boxW, 0f,
-            intArrayOf(0xC720212A.toInt(), 0xB33E404F.toInt()),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRoundRect(bgRect, radius, radius, bgPaint)
-        bgPaint.shader = null
+        // Only adjust card background opacity; keep outer border, icon & text crisp and opaque
+        if (bgAlphaFactor > 0.01f) {
+            val a1 = ((0xC7 * bgAlphaFactor).roundToInt().coerceIn(0, 255) shl 24) or 0x20212A
+            val a2 = ((0xB3 * bgAlphaFactor).roundToInt().coerceIn(0, 255) shl 24) or 0x3E404F
+            bgPaint.shader = LinearGradient(
+                0f, 0f, boxW, 0f,
+                intArrayOf(a1, a2),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRoundRect(bgRect, radius, radius, bgPaint)
+            bgPaint.shader = null
 
-        // Clipped inner top frost highlight + bottom-right scanner watermark + v3.1.9 version
-        canvas.save()
-        clipPath.reset()
-        clipPath.addRoundRect(bgRect, radius, radius, android.graphics.Path.Direction.CW)
-        canvas.clipPath(clipPath)
+            // Clipped inner top frost highlight + bottom-right scanner watermark + v3.1.9 version
+            canvas.save()
+            clipPath.reset()
+            clipPath.addRoundRect(bgRect, radius, radius, android.graphics.Path.Direction.CW)
+            canvas.clipPath(clipPath)
 
-        topEdgePaint.strokeWidth = strokeW
-        canvas.drawLine(radius * 0.5f, strokeW, boxW - radius * 0.5f, strokeW, topEdgePaint)
+            topEdgePaint.strokeWidth = strokeW
+            topEdgePaint.alpha = (0x24 * bgAlphaFactor).roundToInt().coerceIn(0, 255)
+            canvas.drawLine(radius * 0.5f, strokeW, boxW - radius * 0.5f, strokeW, topEdgePaint)
 
-        // Subtle watermark walkie-talkie + plugin version "v3.1.9" in bottom-right corner
-        val wmSize = boxW * 0.20f
-        drawWalkieTalkie(
-            canvas,
-            boxW - wmSize * 0.36f,
-            totalH - wmSize * 0.34f,
-            wmSize,
-            0x15EEF2FA,
-            0x181B1D26
-        )
-        val vFm = versionPaint.fontMetrics
-        canvas.drawText(
-            "v3.1.9",
-            boxW - boxW * 0.024f,
-            totalH - boxW * 0.016f - vFm.descent,
-            versionPaint
-        )
-        canvas.restore()
+            val wmSize = boxW * 0.18f
+            val wmFgAlpha = (0x15 * bgAlphaFactor).roundToInt().coerceIn(0, 255)
+            val wmCutAlpha = (0x18 * bgAlphaFactor).roundToInt().coerceIn(0, 255)
+            drawWalkieTalkie(
+                canvas,
+                boxW - wmSize * 0.36f,
+                totalH - wmSize * 0.34f,
+                wmSize,
+                (wmFgAlpha shl 24) or 0xEEF2FA,
+                (wmCutAlpha shl 24) or 0x1B1D26
+            )
+            val vFm = versionPaint.fontMetrics
+            versionPaint.alpha = (0x26 * bgAlphaFactor).roundToInt().coerceIn(0, 255)
+            canvas.drawText(
+                "v3.1.9",
+                boxW - boxW * 0.024f,
+                totalH - boxW * 0.014f - vFm.descent,
+                versionPaint
+            )
+            canvas.restore()
+        }
 
-        // Crisp subtle outer border
+        // Crisp outer border (always opaque regardless of card background opacity)
         borderPaint.strokeWidth = strokeW
         canvas.drawRoundRect(bgRect, radius, radius, borderPaint)
 
@@ -1067,9 +1127,10 @@ private class PoliceRadioView(context: Context) : View(context) {
         val headerBaseline = badgeCy - (hFm.ascent + hFm.descent) / 2f
         canvas.drawText("警方无线电", padH + badgeSize + iconGap, headerBaseline, headerPaint)
 
-        // Clean body text directly below (no divider line, Scheme A)
+        // Clean body text directly below (clipped safely inside card height)
         val bodyTop = padTop + headerRowH + headerGap
         canvas.save()
+        canvas.clipRect(padH, bodyTop, boxW - padH, totalH - padBot)
         canvas.translate(padH, bodyTop)
         bodyPaint.setShadowLayer(boxW * 0.006f, 0f, boxW * 0.003f, 0x99000000.toInt())
         bodyPaint.color = textColor

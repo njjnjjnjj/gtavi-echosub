@@ -55,7 +55,7 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
         )
         try {
             status("正在加载指纹库")
-            withContext(Dispatchers.IO) {
+            val hasPolicePack = withContext(Dispatchers.IO) {
                 val manager = ResourcePackManager(context)
                 check(context.assets.list("packs").orEmpty().toList().containsAll(ResourcePackManager.BUNDLED_PACK_IDS)) {
                     "此安装包缺少基础指纹库，请安装完整版"
@@ -65,16 +65,23 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
                 controller.loadPacks(packs)
                 val loaded = controller.uiState.value
                 check(loaded.engineState != EngineState.ERROR) { loaded.statusMessage }
+                val initialAppearance = CaptionAppearance.read(context)
+                val hasPol = packs.any { it.id == "police" }
                 controller.updateSettings(SubtitleSettings(
                     micGain = 1f,
-                    syncOffsetMs = -CaptionAppearance.read(context).offsetMs,
-                    enablePolice = packs.any { it.id == "police" },
+                    syncOffsetMs = -initialAppearance.offsetMs,
+                    enablePolice = hasPol && initialAppearance.policeEnabled,
+                    policeMinHoldSec = initialAppearance.policeMinHoldSec(),
                     sensitivityLevel = SensitivityLevel.EXTREME
                 ))
+                hasPol
             }
             controller.start()
             var lastState = ""
             var nextLog = 0L
+            var syncedOffsetMs = CaptionAppearance.read(context).offsetMs
+            var syncedPoliceEnabled = CaptionAppearance.read(context).policeEnabled
+            var syncedPoliceHoldSec = CaptionAppearance.read(context).policeMinHoldSec()
             controller.uiState.map { state ->
                 check(state.engineState != EngineState.ERROR) { state.statusMessage }
                 val locked = state.isRunning && state.engineState == EngineState.LOCKED
@@ -87,7 +94,21 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
                     lastState = summary
                 }
                 val appearance = CaptionAppearance.read(context)
-                val sideStreamEnabled = appearance.radioLayout == CaptionAppearance.RadioLayout.SIDE_STREAM
+                if (appearance.offsetMs != syncedOffsetMs ||
+                    appearance.policeEnabled != syncedPoliceEnabled ||
+                    appearance.policeMinHoldSec() != syncedPoliceHoldSec
+                ) {
+                    syncedOffsetMs = appearance.offsetMs
+                    syncedPoliceEnabled = appearance.policeEnabled
+                    syncedPoliceHoldSec = appearance.policeMinHoldSec()
+                    controller.updateSettings(SubtitleSettings(
+                        micGain = 1f,
+                        syncOffsetMs = -syncedOffsetMs,
+                        enablePolice = hasPolicePack && syncedPoliceEnabled,
+                        policeMinHoldSec = syncedPoliceHoldSec,
+                        sensitivityLevel = SensitivityLevel.EXTREME
+                    ))
+                }
                 var main = TvCaption("")
                 var radioStream = TvCaption("")
                 if (locked) {
@@ -106,9 +127,9 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
                         TvCaption("")
                     }
 
-                    if (sideStreamEnabled) {
-                        val primaryIsStream = state.packId == "radio" || state.packId == "music"
-                        val bgIsStream = state.packId != "police" && (state.bgPackId == "radio" || state.bgPackId == "music")
+                    val primaryIsStream = state.packId == "radio" || state.packId == "music"
+                    val bgIsStream = state.packId != "police" && (state.bgPackId == "radio" || state.bgPackId == "music")
+                    if (appearance.radioEnabled) {
                         val primaryHeaderOnly = if (primaryIsStream) {
                             TvCaption("", pack = state.packId)
                                 .withMeta(state.stationZh, state.stationEn, state.trackCategory, state.trackTitle)
@@ -124,30 +145,17 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
                             bgIsStream -> bgHeaderOnly
                             else -> TvCaption("")
                         }
+                    }
+                    if (appearance.npcEnabled) {
                         main = when {
                             !primaryIsStream && state.packId != "police" && primary.text.isNotBlank() -> primary
                             hasBg && !bgIsStream && state.bgPackId != "police" && bg.text.isNotBlank() -> bg
                             else -> TvCaption("")
                         }
-                    } else {
-                        main = if (!hasBg) {
-                            primary
-                        } else {
-                            val radioFirst = appearance.multiGroupPriority == CaptionAppearance.MultiGroupPriority.RADIO_FIRST
-                            val first = if (radioFirst) bg else primary
-                            val second = if (radioFirst) primary else bg
-                            if (appearance.multiGroupMode == CaptionAppearance.MultiGroupMode.STACKED &&
-                                first.text.isNotBlank() && second.text.isNotBlank()) {
-                                first.copy(secondary = second)
-                            } else if (first.text.isNotBlank()) {
-                                first
-                            } else {
-                                second
-                            }
-                        }
                     }
                 }
-                val police = if (state.isRunning && (state.policeZhText.isNotBlank() || state.policeSrcText.isNotBlank())) {
+                val police = if (appearance.policeEnabled && state.isRunning &&
+                    (state.policeZhText.isNotBlank() || state.policeSrcText.isNotBlank())) {
                     TvCaption.of(state.policeZhText, state.policeSrcText).tagged("police", "")
                 } else TvCaption("")
                 Triple(main, radioStream, police)

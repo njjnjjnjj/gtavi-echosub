@@ -336,7 +336,7 @@ class RecognitionController(
         }, "AudioCapture").apply { start() }
 
         workerThread = Thread({
-            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
             val stepOut = DoubleArray(31)
             var nextStepMs = SystemClock.elapsedRealtime()
             var debugTick = 0
@@ -427,7 +427,7 @@ class RecognitionController(
 
                     val s = currentSettings
                     val intervalMs = when {
-                        policePack != null && s.enablePolice -> 250L
+                        policePack != null && s.enablePolice -> 220L
                         s.sensitivityLevel.code == 2 -> 380L
                         else -> 460L
                     }
@@ -438,12 +438,10 @@ class RecognitionController(
                 }
 
                 publishUiTick()
-                val sleepMs = if (lastEngineState == EngineState.LOCKED) {
-                    60L
-                } else if (policePack != null && currentSettings.enablePolice) {
-                    80L
-                } else {
-                    140L
+                val sleepMs = when {
+                    policePack != null && currentSettings.enablePolice -> 50L
+                    lastEngineState == EngineState.LOCKED -> 60L
+                    else -> 140L
                 }
                 try {
                     Thread.sleep(sleepMs)

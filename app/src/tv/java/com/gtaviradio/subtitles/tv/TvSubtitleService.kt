@@ -163,8 +163,8 @@ class TvSubtitleService : Service() {
         }
         var running = false
             private set
-        const val ACTION_START = "com.gtaviradio.subtitles.tv.START"
-        const val ACTION_STOP = "com.gtaviradio.subtitles.tv.STOP"
+        const val ACTION_START = "io.github.njjnjjnjj.echosub.tv.START"
+        const val ACTION_STOP = "io.github.njjnjjnjj.echosub.tv.STOP"
         const val EXTRA_INPUT = "hdmi_input"
         const val KEY_ERROR = "service_error"
         private const val CHANNEL_ID = "echosub_overlay"
