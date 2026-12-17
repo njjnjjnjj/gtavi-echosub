@@ -1,0 +1,2189 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<title>EchoSub TV Promo</title>
+<style>
+  @font-face {
+    font-family: "NotoSansSC";
+    src: url("/assets/fonts/NotoSansSC.ttf") format("truetype");
+    font-weight: 100 900;
+    font-style: normal;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    background: #07090d;
+    color: #f8fafc;
+    font-family: "NotoSansSC", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  #stage {
+    position: relative;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+  }
+
+  #bgCanvas, #fxCanvas {
+    position: absolute;
+    inset: 0;
+    width: 1920px;
+    height: 1080px;
+    pointer-events: none;
+  }
+
+  #bgCanvas { z-index: 1; }
+  #fxCanvas { z-index: 30; }
+
+  .scene {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    opacity: 0;
+    pointer-events: none;
+    will-change: opacity, transform;
+  }
+
+  /* Subtle vignette & film finish */
+  .vignette {
+    position: absolute;
+    inset: 0;
+    z-index: 25;
+    pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 58%, rgba(5, 3, 12, 0.56) 100%);
+  }
+
+  /* Shared typography */
+  .eyebrow {
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: #60d5ff;
+    text-shadow: 0 0 24px rgba(96, 213, 255, 0.45);
+  }
+
+  .section-title {
+    font-size: 56px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.18;
+    background: linear-gradient(120deg, #ffffff 25%, #ffd6eb 68%, #60d5ff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* ================= SCENE 1: HOOK & BRAND REVEAL ================= */
+  #scene1 {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding-bottom: 120px;
+  }
+
+  .hook-wrap {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 28px;
+  }
+
+  .hook-pills {
+    display: flex;
+    gap: 28px;
+    align-items: center;
+  }
+
+  .hook-pill {
+    padding: 18px 42px;
+    border-radius: 999px;
+    font-size: 40px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: #ffffff;
+    background: rgba(18, 10, 34, 0.82);
+    border: 1.5px solid rgba(255, 136, 180, 0.54);
+    box-shadow: 0 14px 40px rgba(0, 0, 0, 0.48), 0 0 32px rgba(255, 64, 139, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  }
+
+  .hook-sub {
+    padding: 10px 28px;
+    border-radius: 999px;
+    background: rgba(14, 8, 28, 0.55);
+    font-size: 28px;
+    font-weight: 600;
+    color: #fff6fc;
+    letter-spacing: 0.06em;
+    text-shadow: 0 3px 16px rgba(0, 0, 0, 0.78);
+  }
+
+  .brand-lockup-stage {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 32px;
+  }
+
+  .logo-row {
+    position: relative;
+    width: 980px;
+    height: 220px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    filter: drop-shadow(0 12px 34px rgba(10, 4, 22, 0.82));
+  }
+
+  #s1Icon {
+    position: absolute;
+    width: 210px;
+    height: 210px;
+    filter: drop-shadow(0 16px 38px rgba(255, 64, 139, 0.42));
+  }
+
+  #s1WordClip {
+    position: absolute;
+    left: 340px;
+    width: 620px;
+    height: 150px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+  }
+
+  #s1WordInner {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+    will-change: transform;
+  }
+
+  .tv-pill {
+    padding: 8px 22px;
+    border-radius: 14px;
+    font-size: 36px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #160c24;
+    background: linear-gradient(135deg, #ffed8f 0%, #ff965e 48%, #ff64a6 100%);
+    box-shadow: 0 8px 28px rgba(255, 100, 166, 0.45);
+  }
+
+  .s1-tagline {
+    font-size: 42px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #fffaf1;
+    text-shadow: 0 6px 26px rgba(10, 4, 24, 0.92), 0 2px 10px rgba(0, 0, 0, 0.85);
+  }
+
+  .s1-badges {
+    display: flex;
+    gap: 18px;
+  }
+
+  .meta-chip {
+    padding: 10px 24px;
+    border-radius: 999px;
+    font-size: 20px;
+    font-weight: 600;
+    color: #f3f7fc;
+    background: rgba(14, 9, 28, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  }
+
+  /* ================= SCENE 2: HDMI & C++20 ENGINE ================= */
+  #scene2 {
+    padding: 84px 110px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .s2-head {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .s2-subtitle {
+    font-size: 25px;
+    color: #a6b4c8;
+    font-weight: 400;
+  }
+
+  .pipeline-wrap {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 34px;
+    align-items: stretch;
+    margin-top: 12px;
+  }
+
+  .pipe-card {
+    position: relative;
+    padding: 32px 28px;
+    border-radius: 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    background: rgba(14, 19, 30, 0.82);
+    border: 1px solid rgba(96, 213, 255, 0.24);
+    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  }
+
+  .pipe-card.accent-pink { border-color: rgba(255, 136, 180, 0.42); }
+  .pipe-card.accent-mint { border-color: rgba(128, 242, 194, 0.42); }
+  .pipe-card.accent-gold { border-color: rgba(255, 224, 130, 0.42); }
+
+  .pipe-step {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    color: #60d5ff;
+  }
+
+  .pipe-card.accent-pink .pipe-step { color: #ff88b4; }
+  .pipe-card.accent-mint .pipe-step { color: #80f2c2; }
+  .pipe-card.accent-gold .pipe-step { color: #ffe082; }
+
+  .pipe-icon {
+    width: 58px;
+    height: 58px;
+    border-radius: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+
+  .pipe-title {
+    font-size: 28px;
+    font-weight: 800;
+    color: #ffffff;
+  }
+
+  .pipe-desc {
+    font-size: 19px;
+    line-height: 1.5;
+    color: #9fb0c6;
+  }
+
+  .pipe-arrow {
+    position: absolute;
+    right: -28px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 24px;
+    height: 24px;
+    z-index: 5;
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 28px;
+    margin-bottom: 18px;
+  }
+
+  .stat-card {
+    padding: 28px 30px;
+    border-radius: 22px;
+    background: rgba(12, 16, 26, 0.8);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    backdrop-filter: blur(14px);
+  }
+
+  .stat-num {
+    font-size: 52px;
+    font-weight: 800;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+    background: linear-gradient(120deg, #ffffff 10%, #60d5ff 70%, #80f2c2 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .stat-card:nth-child(2) .stat-num {
+    background: linear-gradient(120deg, #ffffff 10%, #ff88b4 75%, #ffe082 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+
+  .stat-card:nth-child(3) .stat-num {
+    background: linear-gradient(120deg, #ffffff 10%, #ffe082 75%, #ff965e 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+
+  .stat-label {
+    margin-top: 8px;
+    font-size: 21px;
+    font-weight: 700;
+    color: #f1f5f9;
+  }
+
+  .stat-sub {
+    margin-top: 4px;
+    font-size: 16px;
+    color: #8c9db5;
+  }
+
+  /* ================= SCENE 3: LIVE 3-ZONE HUD DEMO ================= */
+  #scene3 {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .s3-topbar {
+    position: absolute;
+    top: 24px;
+    left: 96px;
+    right: 96px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    z-index: 20;
+  }
+
+  .s3-legend {
+    display: flex;
+    gap: 16px;
+  }
+
+  .legend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 18px;
+    border-radius: 999px;
+    font-size: 18px;
+    font-weight: 700;
+    color: rgba(241, 245, 249, 0.72);
+    background: rgba(12, 10, 22, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+
+  .legend-pill.active {
+    color: #ffffff;
+    border-color: rgba(255, 255, 255, 0.52);
+    background: rgba(34, 24, 56, 0.88);
+    box-shadow: 0 0 22px rgba(255, 136, 180, 0.32);
+  }
+
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+  }
+
+  /* Sleek 4K OLED TV Bezel */
+  .tv-bezel {
+    position: relative;
+    width: 1712px;
+    height: 928px;
+    margin-top: 42px;
+    border-radius: 26px;
+    border: 5px solid rgba(235, 226, 245, 0.24);
+    box-shadow:
+      0 36px 90px rgba(0, 0, 0, 0.78),
+      0 0 90px rgba(255, 80, 155, 0.24),
+      0 0 140px rgba(96, 213, 255, 0.14);
+    overflow: hidden;
+    background: transparent;
+  }
+
+  /* Subtle GTA VI game HUD corner framing */
+  .game-minimap {
+    position: absolute;
+    left: 42px;
+    bottom: 40px;
+    width: 244px;
+    height: 138px;
+    border: 2px solid rgba(255, 255, 255, 0.28);
+    border-radius: 6px;
+    background: rgba(12, 16, 28, 0.42);
+    overflow: hidden;
+  }
+
+  .game-minimap-bars {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 10px;
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    gap: 3px;
+    padding: 2px;
+    background: rgba(0, 0, 0, 0.55);
+  }
+
+  .bar-hp { background: #52e296; border-radius: 2px; }
+  .bar-armor { background: #56c4ff; border-radius: 2px; }
+  .bar-sp { background: #ffd45e; border-radius: 2px; }
+
+  .es-badge {
+    position: absolute;
+    top: 26px;
+    right: 30px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 15px;
+    border-radius: 10px;
+    background: rgba(16, 12, 26, 0.72);
+    border: 1px solid rgba(255, 136, 180, 0.45);
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: #fffaf1;
+  }
+
+  .es-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #80f2c2;
+    box-shadow: 0 0 12px #80f2c2;
+  }
+
+  /* Authentic Left Police Radio Card */
+  .hud-police {
+    position: absolute;
+    left: 42px;
+    top: 295px;
+    width: 516px;
+    padding: 22px 26px 24px;
+    border-radius: 18px;
+    background: linear-gradient(155deg, rgba(13, 25, 44, 0.88) 0%, rgba(9, 15, 28, 0.90) 100%);
+    border: 1.5px solid rgba(96, 213, 255, 0.42);
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    backdrop-filter: blur(14px);
+  }
+
+  .police-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+
+  .police-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: linear-gradient(135deg, #38bdf8, #2563eb);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 0 14px rgba(56, 189, 248, 0.65);
+  }
+
+  .police-title {
+    font-size: 19px;
+    font-weight: 800;
+    color: #ffffff;
+    letter-spacing: 0.05em;
+  }
+
+  .police-freq {
+    margin-left: auto;
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: rgba(96, 213, 255, 0.78);
+  }
+
+  .police-zh {
+    font-size: 25px;
+    font-weight: 700;
+    line-height: 1.44;
+    color: #eef9ff;
+    text-wrap: balance;
+  }
+
+  .police-en {
+    margin-top: 8px;
+    font-size: 18px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: rgba(164, 214, 242, 0.84);
+    text-wrap: balance;
+  }
+
+  /* Authentic Right Radio & Music Stream */
+  .hud-radio {
+    position: absolute;
+    right: 42px;
+    top: 235px;
+    width: 610px;
+    padding: 22px 26px 26px 28px;
+    border-radius: 18px;
+    background: linear-gradient(250deg, rgba(16, 13, 28, 0.90) 0%, rgba(16, 13, 28, 0.78) 100%);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-right: 5px solid #ff66b2;
+    box-shadow: 0 22px 48px rgba(0, 0, 0, 0.58);
+    backdrop-filter: blur(14px);
+    text-align: right;
+  }
+
+  .radio-head {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+
+  .radio-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
+  }
+
+  .radio-name {
+    font-size: 24px;
+    font-weight: 800;
+    color: #ffffff;
+  }
+
+  .radio-sub {
+    font-size: 17px;
+    font-weight: 500;
+    color: rgba(235, 240, 248, 0.74);
+  }
+
+  .radio-logo-box {
+    width: 68px;
+    height: 68px;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1.5px solid rgba(255, 255, 255, 0.3);
+    background: rgba(0, 0, 0, 0.5);
+    flex-shrink: 0;
+  }
+
+  .radio-logo-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .radio-prev {
+    font-size: 18px;
+    color: rgba(255, 255, 255, 0.36);
+    margin-bottom: 10px;
+  }
+
+  .radio-zh {
+    font-size: 25px;
+    font-weight: 700;
+    line-height: 1.44;
+    color: #ffffff;
+    text-wrap: balance;
+  }
+
+  .radio-en {
+    margin-top: 8px;
+    font-size: 19px;
+    font-weight: 500;
+    line-height: 1.38;
+    color: rgba(220, 228, 244, 0.8);
+    text-wrap: balance;
+  }
+
+  /* Authentic Bottom Center NPC Dialogue */
+  .hud-npc {
+    position: absolute;
+    left: 50%;
+    bottom: 44px;
+    transform: translateX(-50%);
+    min-width: 720px;
+    max-width: 1040px;
+    padding: 18px 34px;
+    border-radius: 16px;
+    background: rgba(8, 10, 18, 0.8);
+    border: 1px solid rgba(128, 242, 194, 0.34);
+    backdrop-filter: blur(10px);
+    text-align: center;
+    box-shadow: 0 18px 42px rgba(0, 0, 0, 0.62);
+  }
+
+  .npc-zh {
+    font-size: 34px;
+    font-weight: 800;
+    line-height: 1.34;
+    color: #ffffff;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9);
+  }
+
+  .npc-speaker {
+    color: #80f2c2;
+    margin-right: 10px;
+  }
+
+  .npc-en {
+    margin-top: 6px;
+    font-size: 22px;
+    font-weight: 500;
+    color: rgba(214, 226, 240, 0.85);
+    text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+  }
+
+  /* ================= SCENE 4: 22 RADIO STATIONS WALL ================= */
+  #scene4 {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 76px 0 72px;
+  }
+
+  .s4-head {
+    padding: 0 110px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .marquee-block {
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    overflow: hidden;
+    padding: 16px 0;
+  }
+
+  .marquee-row {
+    display: flex;
+    gap: 26px;
+    will-change: transform;
+    padding-left: 40px;
+  }
+
+  .station-card {
+    flex-shrink: 0;
+    width: 348px;
+    padding: 18px 20px;
+    border-radius: 22px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    background: rgba(18, 14, 32, 0.82);
+    border: 1.5px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45);
+  }
+
+  .station-thumb {
+    width: 82px;
+    height: 82px;
+    border-radius: 16px;
+    overflow: hidden;
+    flex-shrink: 0;
+    border: 1.5px solid rgba(255, 255, 255, 0.25);
+    background: #0b0a12;
+  }
+
+  .station-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .station-info {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .station-title {
+    font-size: 21px;
+    font-weight: 800;
+    color: #ffffff;
+    white-space: nowrap;
+  }
+
+  .station-tag {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    opacity: 0.9;
+  }
+
+  .packs-bar {
+    padding: 0 110px;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 24px;
+  }
+
+  .pack-pill {
+    padding: 22px 26px;
+    border-radius: 20px;
+    background: rgba(16, 14, 28, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .pack-tag {
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .pack-name {
+    font-size: 26px;
+    font-weight: 800;
+    color: #ffffff;
+  }
+
+  .pack-desc {
+    font-size: 17px;
+    color: #a4b1c5;
+  }
+
+  /* ================= SCENE 5: TV REMOTE & PHONE COMPANION ================= */
+  #scene5 {
+    padding: 76px 110px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .s5-grid {
+    display: grid;
+    grid-template-columns: 1.24fr 0.76fr;
+    gap: 54px;
+    align-items: center;
+    margin-top: 20px;
+  }
+
+  .tv-settings-card {
+    padding: 36px 40px;
+    border-radius: 28px;
+    background: linear-gradient(155deg, rgba(46, 28, 62, 0.86) 0%, rgba(22, 15, 36, 0.90) 100%);
+    border: 1.5px solid rgba(255, 136, 180, 0.34);
+    box-shadow: 0 32px 72px rgba(0, 0, 0, 0.56);
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+  }
+
+  .settings-tabs {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+  }
+
+  .stab {
+    padding: 10px 24px;
+    border-radius: 10px;
+    font-size: 20px;
+    font-weight: 700;
+    color: rgba(255, 255, 255, 0.58);
+    background: rgba(255, 255, 255, 0.06);
+  }
+
+  .stab.active {
+    color: #1b0f29;
+    background: linear-gradient(135deg, #fffaf1, #ff88b4);
+  }
+
+  .stab-hint {
+    margin-left: auto;
+    font-size: 16px;
+    color: rgba(255, 255, 255, 0.65);
+    padding: 7px 14px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+
+  .preset-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+  }
+
+  .preset-item {
+    padding: 20px 22px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1.5px solid rgba(255, 255, 255, 0.12);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .preset-item.focused {
+    background: rgba(255, 136, 180, 0.18);
+    border-color: #ff88b4;
+    box-shadow: 0 0 28px rgba(255, 136, 180, 0.34);
+  }
+
+  .preset-name {
+    font-size: 23px;
+    font-weight: 800;
+    color: #ffffff;
+  }
+
+  .preset-desc {
+    font-size: 16px;
+    color: rgba(235, 226, 245, 0.78);
+  }
+
+  .tv-feats-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .tv-feat-chip {
+    padding: 10px 18px;
+    border-radius: 12px;
+    font-size: 17px;
+    font-weight: 600;
+    color: #eef4fb;
+    background: rgba(12, 10, 22, 0.56);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+  }
+
+  /* Phone Companion Mockup */
+  .phone-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+  }
+
+  .phone-shell {
+    width: 440px;
+    padding: 26px 26px 28px;
+    border-radius: 38px;
+    background: linear-gradient(180deg, #101522 0%, #070a12 100%);
+    border: 3px solid rgba(255, 255, 255, 0.24);
+    box-shadow: 0 34px 80px rgba(0, 0, 0, 0.68), 0 0 60px rgba(96, 213, 255, 0.18);
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+  }
+
+  .phone-notch {
+    width: 112px;
+    height: 16px;
+    border-radius: 999px;
+    background: #020307;
+    margin: 0 auto 2px;
+  }
+
+  .phone-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .phone-title {
+    font-size: 21px;
+    font-weight: 800;
+    color: #ffffff;
+  }
+
+  .phone-live {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 700;
+    color: #80f2c2;
+    background: rgba(128, 242, 194, 0.14);
+    border: 1px solid rgba(128, 242, 194, 0.35);
+  }
+
+  .meter-box {
+    padding: 16px 18px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .meter-top {
+    display: flex;
+    justify-content: space-between;
+    font-size: 15px;
+    color: #a6b6cc;
+    font-weight: 600;
+  }
+
+  .meter-bars {
+    display: grid;
+    grid-template-columns: repeat(20, 1fr);
+    gap: 4px;
+    height: 22px;
+    align-items: end;
+  }
+
+  .mbar {
+    border-radius: 3px;
+    background: #60d5ff;
+    height: 100%;
+  }
+
+  .toggle-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+
+  .ptoggle {
+    padding: 13px 14px;
+    border-radius: 14px;
+    background: rgba(96, 213, 255, 0.12);
+    border: 1px solid rgba(96, 213, 255, 0.38);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 16px;
+    font-weight: 700;
+    color: #ffffff;
+  }
+
+  .ptoggle span:last-child {
+    color: #80f2c2;
+    font-size: 14px;
+  }
+
+  .history-box {
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .hist-title {
+    font-size: 14px;
+    font-weight: 700;
+    color: #8fa1ba;
+  }
+
+  .hist-line {
+    font-size: 15px;
+    color: #e6eef8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hist-tag {
+    display: inline-block;
+    width: 50px;
+    font-size: 13px;
+    font-weight: 800;
+  }
+
+  .phone-caption {
+    font-size: 20px;
+    font-weight: 600;
+    color: #d6e4f5;
+  }
+
+  /* ================= SCENE 6: OUTRO ================= */
+  #scene6 {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding-bottom: 135px;
+    gap: 32px;
+    text-align: center;
+  }
+
+  .outro-lockup {
+    display: flex;
+    align-items: center;
+    gap: 32px;
+    filter: drop-shadow(0 16px 40px rgba(10, 4, 24, 0.85));
+  }
+
+  .outro-headline {
+    font-size: 54px;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    color: #fffaf1;
+    text-shadow: 0 8px 34px rgba(10, 4, 22, 0.92), 0 2px 10px rgba(0, 0, 0, 0.85);
+  }
+
+  .outro-pills {
+    display: flex;
+    gap: 20px;
+    align-items: center;
+  }
+
+  .outro-pill {
+    padding: 14px 28px;
+    border-radius: 999px;
+    font-size: 22px;
+    font-weight: 700;
+    color: #ffffff;
+    background: rgba(14, 9, 28, 0.78);
+    border: 1.5px solid rgba(255, 136, 180, 0.5);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+  }
+
+  .outro-pill.repo {
+    background: linear-gradient(135deg, rgba(16, 26, 46, 0.85), rgba(44, 18, 48, 0.85));
+    border-color: rgba(96, 213, 255, 0.72);
+    font-family: ui-monospace, Consolas, monospace;
+  }
+
+  .outro-credits {
+    position: absolute;
+    bottom: 44px;
+    font-size: 18px;
+    color: rgba(235, 224, 245, 0.72);
+    letter-spacing: 0.04em;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+  }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="bgCanvas" width="1920" height="1080"></canvas>
+
+  <!-- SCENE 1: HOOK & BRAND REVEAL (0.0s - 6.5s) -->
+  <section id="scene1" class="scene">
+    <div id="hookWrap" class="hook-wrap">
+      <div class="hook-pills">
+        <div class="hook-pill" id="hp1">无采集卡</div>
+        <div class="hook-pill" id="hp2">无需联网</div>
+        <div class="hook-pill" id="hp3">电视直出</div>
+      </div>
+      <div class="hook-sub" id="hookSub">专为 Android TV 打造的 GTA VI 离线声学指纹双语字幕</div>
+    </div>
+
+    <div id="brandStage" class="brand-lockup-stage">
+      <div class="logo-row">
+        <svg id="s1Icon" viewBox="16 16 76 76" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <linearGradient id="sunGrad1" x1="54" y1="24" x2="54" y2="60" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stop-color="#FFED8F"/>
+              <stop offset="50%" stop-color="#FF965E"/>
+              <stop offset="100%" stop-color="#FF408B"/>
+            </linearGradient>
+          </defs>
+          <path d="M27.2,60 A28,28 0 1,1 80.8,60 Z" fill="url(#sunGrad1)"/>
+          <path fill="#261332" d="M36,60 Q36.7,47 47,37 Q40,49 41.6,60 Z M47,38 Q36,35 31,44 Q32,34 43,35 Q37,31 32.5,33 Q40,26 47,34 Q45,29 42,27.7 Q49,27 50,34 Q55,26 63,31 Q55,31 51,36 Q62,33 65,43 Q57,37 51,39 Q58,43 55.5,51 Q53,43 48,41 Q43,43 42,49 Q40,43 47,38 Z"/>
+          <path fill="#261332" d="M60,48 Q64,46 66,48 Q68,44 73,45 Q69,46 66.5,51 Q64,48.5 60,48 Z"/>
+          <path fill="#261332" d="M26,54 H50 L26,55.8 Z M56,57 L82,55 V57 Z"/>
+          <path fill="#FFFAF1" d="M30,64 H46 A3.25,3.25 0 0,1 46,70.5 H30 A3.25,3.25 0 0,1 30,64 Z M56,64 H78 A3.25,3.25 0 0,1 78,70.5 H56 A3.25,3.25 0 0,1 56,64 Z"/>
+          <path fill="#FF80B5" d="M39,74 H69 A3,3 0 0,1 69,80 H39 A3,3 0 0,1 39,74 Z"/>
+        </svg>
+
+        <div id="s1WordClip">
+          <div id="s1WordInner">
+            <svg width="486" height="92" viewBox="0 -4 220 44" xmlns="http://www.w3.org/2000/svg">
+              <path fill="#FFFAF1" fill-rule="evenodd" d="M0,0 H27 V8 H9 V14 H24 V21 H9 V28 H27 V36 H0 Z M56,13 L50,18 Q48,15 44,15 C36,15 36,29 44,29 Q48,29 50,25 L56,30 Q52,37 44,37 C24,37 24,7 44,7 Q52,7 56,13 Z M59,-1 H68 V11 C74,4 87,6 87,18 V36 H78 V20 C78,13 68,13 68,21 V36 H59 Z M90,22 A15,15 0 1,0 120,22 A15,15 0 1,0 90,22 Z M99,22 A6,7 0 1,0 111,22 A6,7 0 1,0 99,22 Z"/>
+              <path fill="#FF88B4" fill-rule="evenodd" d="M150,4 L145,11 C138,5 131,6 131,10 C131,15 151,12 151,25 C151,39 132,40 121,31 L126,24 C132,30 142,31 142,27 C142,21 122,25 122,11 C122,-1 138,-5 150,4 Z M154,8 H163 V24 C163,31 173,31 173,23 V8 H182 V36 H173 V33 C166,40 154,38 154,26 Z M186,-1 H195 V11 C203,2 216,9 216,22 C216,35 203,42 195,33 V36 H186 Z M195,22 A6,7 0 1,0 207,22 A6,7 0 1,0 195,22 Z"/>
+            </svg>
+            <div class="tv-pill">TV</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="s1-tagline" id="s1Tag">GTA VI 电视端离线双语字幕引擎</div>
+      <div class="s1-badges" id="s1Badges">
+        <span class="meta-chip">Android TV 8.0+</span>
+        <span class="meta-chip">C++20 NDK 声学指纹</span>
+        <span class="meta-chip">HDMI 本地直采</span>
+        <span class="meta-chip">GPL-3.0 免费开源</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCENE 2: HDMI DIRECT CAPTURE & C++20 ENGINE (6.5s - 14.0s) -->
+  <section id="scene2" class="scene">
+    <div class="s2-head" id="s2Head">
+      <div class="eyebrow">HDMI DIRECT CAPTURE · C++20 NDK ENGINE</div>
+      <div class="section-title">一根 HDMI 线，毫秒级本地声学指纹识别</div>
+      <div class="s2-subtitle">直接采集电视 HDMI 输入的数字音频流，无需 PC 采集卡、无需 Remote Play、纯离线零延迟</div>
+    </div>
+
+    <div class="pipeline-wrap">
+      <div class="pipe-card" id="pCard0">
+        <div class="pipe-step">STEP 01</div>
+        <div class="pipe-icon">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#60d5ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="3"/><path d="M6 12h4M8 10v4M15 11h.01M18 13h.01"/></svg>
+        </div>
+        <div class="pipe-title">游戏主机直连</div>
+        <div class="pipe-desc">PS5 / Xbox 直接接入电视 HDMI 口，切入信号源即刻自动待命</div>
+        <svg class="pipe-arrow" viewBox="0 0 24 24" fill="none" stroke="#60d5ff" stroke-width="2.5"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </div>
+
+      <div class="pipe-card accent-pink" id="pCard1">
+        <div class="pipe-step">STEP 02</div>
+        <div class="pipe-icon">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ff88b4" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12h3l2-6 4 12 3-8 2 4h6"/></svg>
+        </div>
+        <div class="pipe-title">HDMI 数字直采</div>
+        <div class="pipe-desc">原生捕获电视数字音频路由，支持 HDR 切换与瞬断自动指数退避重连</div>
+        <svg class="pipe-arrow" viewBox="0 0 24 24" fill="none" stroke="#ff88b4" stroke-width="2.5"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </div>
+
+      <div class="pipe-card accent-gold" id="pCard2">
+        <div class="pipe-step">STEP 03</div>
+        <div class="pipe-icon">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#ffe082" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></svg>
+        </div>
+        <div class="pipe-title">C++20 声学指纹</div>
+        <div class="pipe-desc">本地 NDK 引擎毫秒检索 GSFPIDX1 二进制索引 + 对话上下文收敛</div>
+        <svg class="pipe-arrow" viewBox="0 0 24 24" fill="none" stroke="#ffe082" stroke-width="2.5"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </div>
+
+      <div class="pipe-card accent-mint" id="pCard3">
+        <div class="pipe-step">STEP 04</div>
+        <div class="pipe-icon">
+          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#80f2c2" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M7 13h4M13 13h4M8 20h8"/></svg>
+        </div>
+        <div class="pipe-title">无障碍悬浮双语</div>
+        <div class="pipe-desc">系统级悬浮窗叠加游戏画面，三区独立排布，不读取屏幕与按键</div>
+      </div>
+    </div>
+
+    <div class="stats-grid" id="statsGrid">
+      <div class="stat-card">
+        <div class="stat-num" id="statTracks">0</div>
+        <div class="stat-label">内置离线音轨</div>
+        <div class="stat-sub">电台 5,109 · 音乐 798 · NPC 35,485</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-num" id="statCues">0</div>
+        <div class="stat-label">双语字幕句库</div>
+        <div class="stat-sub">支持双语同行 / 上下行 / 纯中文沉浸</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-num" id="statFp">0</div>
+        <div class="stat-label">声学指纹索引</div>
+        <div class="stat-sub">四库同步并发追踪 · 毫秒级锁定</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-num" id="statOffline">100%</div>
+        <div class="stat-label">纯本地离线运行</div>
+        <div class="stat-sub">零云端上传 · 省电 / 均衡 / 极限三档</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCENE 3: LIVE 3-ZONE HUD DEMO (14.0s - 25.0s) -->
+  <section id="scene3" class="scene">
+    <div class="s3-topbar">
+      <div class="eyebrow">REALTIME 3-ZONE TV HUD OVERLAY</div>
+      <div class="s3-legend">
+        <div class="legend-pill" id="legPolice"><span class="dot" style="background:#60d5ff"></span>左侧 · 警方无线电</div>
+        <div class="legend-pill" id="legNpc"><span class="dot" style="background:#80f2c2"></span>底部 · NPC 双语对话</div>
+        <div class="legend-pill" id="legRadio"><span class="dot" style="background:#ff88b4"></span>右侧 · 电台与音乐歌词流</div>
+      </div>
+    </div>
+
+    <div class="tv-bezel" id="tvBezel">
+      <div class="game-minimap">
+        <svg width="244" height="128" viewBox="0 0 244 128" fill="none">
+          <path d="M0 90 L70 72 L130 85 L210 38 L244 30" stroke="rgba(255,255,255,0.28)" stroke-width="6"/>
+          <path d="M55 0 L92 128 M152 0 L132 128" stroke="rgba(255,255,255,0.16)" stroke-width="4"/>
+          <path d="M122 68 L113 84 L122 80 L131 84 Z" fill="#ffffff"/>
+          <circle cx="195" cy="44" r="5" fill="#ff5e9c"/>
+        </svg>
+        <div class="game-minimap-bars">
+          <div class="bar-hp"></div><div class="bar-armor"></div><div class="bar-sp"></div>
+        </div>
+      </div>
+
+      <div class="es-badge" id="esBadge">
+        <span class="es-dot"></span>
+        <span>ES · HDMI 2 · LIVE</span>
+      </div>
+
+      <div class="hud-police" id="hudPolice">
+        <div class="police-header">
+          <div class="police-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="#fff"><path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg>
+          </div>
+          <div class="police-title">警方无线电 · POLICE RADIO</div>
+          <div class="police-freq">CH-04</div>
+        </div>
+        <div class="police-zh" id="polZh">所有单位注意，嫌疑车辆正沿海岸公路向北逃逸。</div>
+        <div class="police-en" id="polEn">All units, suspect heading north on coastal highway.</div>
+      </div>
+
+      <div class="hud-radio" id="hudRadio">
+        <div class="radio-head">
+          <div class="radio-meta">
+            <div class="radio-name" id="radTitle">Flash FM</div>
+            <div class="radio-sub" id="radSub">电台节目 · Vice City</div>
+          </div>
+          <div class="radio-logo-box">
+            <img id="radLogo" src="/assets/station_icons/flash_fm.webp" alt="" />
+          </div>
+        </div>
+        <div class="radio-prev" id="radPrev">沿着海岸走。</div>
+        <div class="radio-zh" id="radZh">霓虹正在海滨大道上为你闪耀，欢迎回到 Flash FM。</div>
+        <div class="radio-en" id="radEn">Neon is shining down Ocean Drive, welcome back to Flash FM.</div>
+      </div>
+
+      <div class="hud-npc" id="hudNpc">
+        <div class="npc-zh"><span class="npc-speaker">路人：</span><span id="npcZh">小心前面那辆车！</span></div>
+        <div class="npc-en" id="npcEn">Watch out for that car!</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCENE 4: 22 GTA VI RADIO STATIONS WALL (25.0s - 32.5s) -->
+  <section id="scene4" class="scene">
+    <div class="s4-head">
+      <div class="eyebrow">22 VERIFIED STATIONS · 661 TRACKS MAPPED</div>
+      <div class="section-title">22 个 GTA VI 电台台标 · 四库同步追踪</div>
+    </div>
+
+    <div class="marquee-block">
+      <div class="marquee-row" id="marqueeRow1"></div>
+      <div class="marquee-row" id="marqueeRow2"></div>
+    </div>
+
+    <div class="packs-bar" id="packsBar">
+      <div class="pack-pill" style="border-color: rgba(255,255,255,0.28)">
+        <div class="pack-tag" style="color:#ffffff">RADIO PACK · 内置</div>
+        <div class="pack-name">电台节目</div>
+        <div class="pack-desc">5,109 音轨 · 33,728 句双语台词</div>
+      </div>
+      <div class="pack-pill" style="border-color: rgba(255,224,130,0.42)">
+        <div class="pack-tag" style="color:#ffe082">MUSIC PACK · 内置</div>
+        <div class="pack-name">电台音乐歌词流</div>
+        <div class="pack-desc">798 首曲目 · 自动匹配所属电台台标</div>
+      </div>
+      <div class="pack-pill" style="border-color: rgba(128,242,194,0.42)">
+        <div class="pack-tag" style="color:#80f2c2">NPC PACK · 内置</div>
+        <div class="pack-name">路人街头对话</div>
+        <div class="pack-desc">35,485 片段 · 上下文收敛精准接续</div>
+      </div>
+      <div class="pack-pill" style="border-color: rgba(96,213,255,0.45)">
+        <div class="pack-tag" style="color:#60d5ff">POLICE PACK · 可选扩展</div>
+        <div class="pack-name">警方无线电</div>
+        <div class="pack-desc">支持 U 盘扫描或电视端扫码网页上传</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCENE 5: TV REMOTE & PHONE COMPANION (32.5s - 39.5s) -->
+  <section id="scene5" class="scene">
+    <div class="s2-head">
+      <div class="eyebrow">DESIGNED FOR LIVING ROOM TV</div>
+      <div class="section-title">遥控器与手柄原生交互 · 局域网手机伴侣</div>
+    </div>
+
+    <div class="s5-grid">
+      <div class="tv-settings-card" id="tvSettingsCard">
+        <div class="settings-tabs">
+          <div class="stab">立即开始</div>
+          <div class="stab active">字幕外观</div>
+          <div class="stab">系统</div>
+          <div class="stab-hint">手柄 L1 / R1 切页 · D-Pad 导航</div>
+        </div>
+
+        <div class="preset-grid">
+          <div class="preset-item" id="pre0">
+            <div class="preset-name">默认双语</div>
+            <div class="preset-desc">中英双语上下排布 · 兼顾电台与剧情沉浸</div>
+          </div>
+          <div class="preset-item" id="pre1">
+            <div class="preset-name">电影极简</div>
+            <div class="preset-desc">无底框柔和阴影 · 释放 4K 宽银幕视野</div>
+          </div>
+          <div class="preset-item" id="pre2">
+            <div class="preset-name">护眼高对比</div>
+            <div class="preset-desc">加粗描边与半透底栏 · 远距客厅清晰易读</div>
+          </div>
+          <div class="preset-item" id="pre3">
+            <div class="preset-name">纯中文沉浸</div>
+            <div class="preset-desc">仅显示精校中文字幕 · 专注畅玩不跳戏</div>
+          </div>
+        </div>
+
+        <div class="tv-feats-row">
+          <span class="tv-feat-chip">±500ms HDMI 音画偏移微调</span>
+          <span class="tv-feat-chip">OLED 防烧屏像素微移</span>
+          <span class="tv-feat-chip">15 秒全屏 16:9 实测预览</span>
+          <span class="tv-feat-chip">开机自动待命 · 瞬断自动重连</span>
+          <span class="tv-feat-chip">本机 ADB 一键无障碍授权</span>
+        </div>
+      </div>
+
+      <div class="phone-wrap" id="phoneWrap">
+        <div class="phone-shell">
+          <div class="phone-notch"></div>
+          <div class="phone-head">
+            <div class="phone-title">EchoSub 手机伴侣</div>
+            <div class="phone-live"><span class="dot" style="background:#80f2c2"></span>HDMI 2 运行中</div>
+          </div>
+
+          <div class="meter-box">
+            <div class="meter-top">
+              <span>实时 HDMI 音频电平</span>
+              <span id="dbReadout" style="color:#60d5ff;font-family:Consolas,monospace">-16.4 dB</span>
+            </div>
+            <div class="meter-bars" id="meterBars"></div>
+          </div>
+
+          <div class="toggle-grid">
+            <div class="ptoggle"><span>NPC 对话</span><span>ON</span></div>
+            <div class="ptoggle"><span>电台歌词</span><span>ON</span></div>
+            <div class="ptoggle"><span>警方无线电</span><span>ON</span></div>
+            <div class="ptoggle"><span>音画偏移</span><span>+0 ms</span></div>
+          </div>
+
+          <div class="history-box">
+            <div class="hist-title">最近识别台词（实时回看最近 25 条）</div>
+            <div class="hist-line"><span class="hist-tag" style="color:#ff88b4">电台</span> 各位听众晚上好，罪恶城的夜生活才刚刚开始。</div>
+            <div class="hist-line"><span class="hist-tag" style="color:#60d5ff">警方</span> 空中单位正在接手追踪，请求地面封锁海滨大道。</div>
+            <div class="hist-line"><span class="hist-tag" style="color:#80f2c2">NPC</span> 先别开枪，等我们甩掉后面的巡逻车再说！</div>
+            <div class="hist-line"><span class="hist-tag" style="color:#ffe082">音乐</span> 今夜别停下，跟着节奏摇摆。</div>
+          </div>
+        </div>
+        <div class="phone-caption">不打断电视游戏画面 · 局域网扫码远程微调</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- SCENE 6: OUTRO (39.5s - 45.0s) -->
+  <section id="scene6" class="scene">
+    <div class="outro-lockup" id="outroLockup">
+      <svg width="168" height="168" viewBox="16 16 76 76" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <linearGradient id="sunGrad2" x1="54" y1="24" x2="54" y2="60" gradientUnits="userSpaceOnUse">
+            <stop offset="0%" stop-color="#FFED8F"/>
+            <stop offset="50%" stop-color="#FF965E"/>
+            <stop offset="100%" stop-color="#FF408B"/>
+          </linearGradient>
+        </defs>
+        <path d="M27.2,60 A28,28 0 1,1 80.8,60 Z" fill="url(#sunGrad2)"/>
+        <path fill="#261332" d="M36,60 Q36.7,47 47,37 Q40,49 41.6,60 Z M47,38 Q36,35 31,44 Q32,34 43,35 Q37,31 32.5,33 Q40,26 47,34 Q45,29 42,27.7 Q49,27 50,34 Q55,26 63,31 Q55,31 51,36 Q62,33 65,43 Q57,37 51,39 Q58,43 55.5,51 Q53,43 48,41 Q43,43 42,49 Q40,43 47,38 Z"/>
+        <path fill="#261332" d="M60,48 Q64,46 66,48 Q68,44 73,45 Q69,46 66.5,51 Q64,48.5 60,48 Z"/>
+        <path fill="#261332" d="M26,54 H50 L26,55.8 Z M56,57 L82,55 V57 Z"/>
+        <path fill="#FFFAF1" d="M30,64 H46 A3.25,3.25 0 0,1 46,70.5 H30 A3.25,3.25 0 0,1 30,64 Z M56,64 H78 A3.25,3.25 0 0,1 78,70.5 H56 A3.25,3.25 0 0,1 56,64 Z"/>
+        <path fill="#FF80B5" d="M39,74 H69 A3,3 0 0,1 69,80 H39 A3,3 0 0,1 39,74 Z"/>
+      </svg>
+      <svg width="520" height="100" viewBox="0 -4 220 44" xmlns="http://www.w3.org/2000/svg">
+        <path fill="#FFFAF1" fill-rule="evenodd" d="M0,0 H27 V8 H9 V14 H24 V21 H9 V28 H27 V36 H0 Z M56,13 L50,18 Q48,15 44,15 C36,15 36,29 44,29 Q48,29 50,25 L56,30 Q52,37 44,37 C24,37 24,7 44,7 Q52,7 56,13 Z M59,-1 H68 V11 C74,4 87,6 87,18 V36 H78 V20 C78,13 68,13 68,21 V36 H59 Z M90,22 A15,15 0 1,0 120,22 A15,15 0 1,0 90,22 Z M99,22 A6,7 0 1,0 111,22 A6,7 0 1,0 99,22 Z"/>
+        <path fill="#FF88B4" fill-rule="evenodd" d="M150,4 L145,11 C138,5 131,6 131,10 C131,15 151,12 151,25 C151,39 132,40 121,31 L126,24 C132,30 142,31 142,27 C142,21 122,25 122,11 C122,-1 138,-5 150,4 Z M154,8 H163 V24 C163,31 173,31 173,23 V8 H182 V36 H173 V33 C166,40 154,38 154,26 Z M186,-1 H195 V11 C203,2 216,9 216,22 C216,35 203,42 195,33 V36 H186 Z M195,22 A6,7 0 1,0 207,22 A6,7 0 1,0 195,22 Z"/>
+      </svg>
+      <div class="tv-pill" style="font-size:40px;padding:10px 26px;">TV</div>
+    </div>
+
+    <div class="outro-headline" id="outroHeadline">听懂罪恶城的每一句电台、歌词与街头对白</div>
+
+    <div class="outro-pills" id="outroPills">
+      <div class="outro-pill">Android TV 8.0+</div>
+      <div class="outro-pill">GPL-3.0 免费开源</div>
+      <div class="outro-pill repo">github.com/njjnjjnjj/gtavi-echosub</div>
+    </div>
+
+    <div class="outro-credits" id="outroCredits">
+      基于 Veyra-LocalizationPlus (liusihang) 与 gtavi-radio-zh-android (cuicui-V5) 构建 · 免费社区开源工具
+    </div>
+  </section>
+
+  <div class="vignette"></div>
+  <canvas id="fxCanvas" width="1920" height="1080"></canvas>
+</div>
+
+<script>
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const mapRange = (v, a, b) => clamp((v - a) / (b - a), 0, 1);
+const easeOutCubic = t => 1 - Math.pow(1 - clamp(t), 3);
+const easeOutQuint = t => 1 - Math.pow(1 - clamp(t), 5);
+const easeInOutCubic = t => {
+  t = clamp(t);
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+};
+
+const STATIONS = [
+  { name: "Vice City FM", file: "vice_city_fm.webp", color: "#FF76C6", tag: "80s POP / SYNTH" },
+  { name: "Flash FM", file: "flash_fm.webp", color: "#FF66B2", tag: "NEON HITS" },
+  { name: "V-Rock", file: "v_rock.webp", color: "#E84C4C", tag: "CLASSIC ROCK" },
+  { name: "Emotion 98.3", file: "emotion.webp", color: "#FF7A59", tag: "POWER BALLADS" },
+  { name: "Leonida Jazz", file: "leonida_jazz.webp", color: "#5CB4FF", tag: "SMOOTH JAZZ" },
+  { name: "Circoloco Radio", file: "circoloco.webp", color: "#FF4A4A", tag: "CLUB / HOUSE" },
+  { name: "Worldwide FM", file: "worldwide_fm.webp", color: "#FF7828", tag: "GLOBAL BEATS" },
+  { name: "WKTT Talk Radio", file: "wktt.webp", color: "#5FA4FF", tag: "TALK SHOW" },
+  { name: "Radio La Ola", file: "la_ola.webp", color: "#E078FF", tag: "LATIN GROOVE" },
+  { name: "Kaleidoscope FM", file: "kaleidoscope.webp", color: "#B86BFF", tag: "INDIE / PSYCH" },
+  { name: "Honey FM", file: "honey_fm.webp", color: "#F6B93B", tag: "R&B / SOUL" },
+  { name: "Afrobank FM", file: "afrobank_fm.webp", color: "#68C97A", tag: "AFROBEATS" },
+  { name: "Vice City Rap", file: "vcrr.webp", color: "#FFD83B", tag: "HIP-HOP" },
+  { name: "Dirty South", file: "dirty_south_classics.webp", color: "#E6C26E", tag: "SOUTHERN RAP" },
+  { name: "The Chamber 106.6", file: "the_chamber.webp", color: "#E04848", tag: "HARDCORE" },
+  { name: "Symphony FM", file: "symphony_fm.webp", color: "#E05586", tag: "CLASSICAL" },
+  { name: "Gloriana Blues", file: "gloriana_blues.webp", color: "#FFD054", tag: "BLUES" },
+  { name: "Back Country", file: "back_country.webp", color: "#D9534F", tag: "COUNTRY" },
+  { name: "Stockyard FM", file: "stockyard_fm.webp", color: "#4DC8FF", tag: "SOUTHERN ROCK" },
+  { name: "Cocoteo FM", file: "cocoteo_fm.webp", color: "#F062B8", tag: "REGGAETON" },
+  { name: "Radio On-U", file: "on_u.webp", color: "#FFD24D", tag: "DUB / REGGAE" },
+  { name: "The Wipe Talk", file: "the_wipe.webp", color: "#46C8E8", tag: "LATE NIGHT TALK" }
+];
+
+function buildStationMarquee() {
+  const r1 = document.getElementById("marqueeRow1");
+  const r2 = document.getElementById("marqueeRow2");
+  const makeCard = s => `
+    <div class="station-card" style="border-color:${s.color}55">
+      <div class="station-thumb" style="box-shadow:0 0 22px ${s.color}38">
+        <img src="/assets/station_icons/${s.file}" alt="${s.name}" />
+      </div>
+      <div class="station-info">
+        <div class="station-title">${s.name}</div>
+        <div class="station-tag" style="color:${s.color}">${s.tag}</div>
+      </div>
+    </div>`;
+  const firstHalf = STATIONS.slice(0, 11);
+  const secondHalf = STATIONS.slice(11);
+  r1.innerHTML = [...firstHalf, ...firstHalf].map(makeCard).join("");
+  r2.innerHTML = [...secondHalf, ...secondHalf].map(makeCard).join("");
+}
+
+function buildMeterBars() {
+  const box = document.getElementById("meterBars");
+  let html = "";
+  for (let i = 0; i < 20; i++) {
+    const c = i < 12 ? "#60d5ff" : (i < 17 ? "#80f2c2" : "#ff88b4");
+    html += `<div class="mbar" id="mb${i}" style="background:${c}"></div>`;
+  }
+  box.innerHTML = html;
+}
+
+buildStationMarquee();
+buildMeterBars();
+
+const bgCanvas = document.getElementById("bgCanvas");
+const bg = bgCanvas.getContext("2d");
+const fxCanvas = document.getElementById("fxCanvas");
+const fx = fxCanvas.getContext("2d");
+
+const STARS = Array.from({ length: 90 }, (_, i) => ({
+  x: ((i * 293.7) % 1920),
+  y: ((i * 137.3) % 520),
+  r: 0.9 + (i % 3) * 0.65,
+  ph: i * 1.13
+}));
+
+const FP_PEAKS = Array.from({ length: 42 }, (_, i) => ({
+  x: (i * 0.024 + (i % 5) * 0.004) % 1.0,
+  y: 0.14 + ((i * 0.317) % 0.72),
+  color: ["#60d5ff", "#ff88b4", "#ffe082", "#80f2c2"][i % 4]
+}));
+
+function drawPalm(ctx, x, y, scale, leanDeg, color, alpha, sway = 0) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.rotate((leanDeg + sway) * Math.PI / 180);
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+
+  ctx.beginPath();
+  ctx.moveTo(-4, 0);
+  ctx.quadraticCurveTo(-18, 120, -4, 340);
+  ctx.lineTo(18, 340);
+  ctx.quadraticCurveTo(-6, 120, 4, 0);
+  ctx.closePath();
+  ctx.fill();
+
+  for (const side of [-1, 1]) {
+    for (let i = 0; i <= 5; i++) {
+      ctx.save();
+      ctx.scale(side * (1 - 0.055 * i), 1 - 0.04 * i);
+      ctx.rotate((i * 24 - 47 + side * 4 + sway * 0.4) * Math.PI / 180);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(46, -58, 96, 0);
+      for (let j = 10; j >= 1; j--) {
+        const u = j / 11;
+        const h = u * (1 - u);
+        ctx.lineTo(u * 96, -82 * h);
+        ctx.lineTo(u * 96 + 5, -14 * h + (j % 3) * 2);
+        ctx.lineTo(u * 96 - 4, -68 * h);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+function drawViceSunsetBg(ctx, t) {
+  const W = 1920, H = 1080;
+  // Lower horizon so the upper sky cleanly frames white/pink typography with maximum contrast
+  const horizonY = 748;
+
+  const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
+  sky.addColorStop(0.0, "#0f0921");
+  sky.addColorStop(0.42, "#241238");
+  sky.addColorStop(0.75, "#5c2463");
+  sky.addColorStop(0.92, "#ba4780");
+  sky.addColorStop(1.0, "#f59469");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, horizonY);
+
+  for (const s of STARS) {
+    const tw = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(t * 2.1 + s.ph));
+    ctx.fillStyle = `rgba(255, 245, 255, ${tw * 0.55})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Sun tucked gracefully below the logo at the horizon
+  const sunX = 960;
+  const sunY = horizonY + 10 + Math.sin(t * 0.35) * 3;
+  const sunR = 205;
+  const halo = ctx.createRadialGradient(sunX, sunY, sunR * 0.3, sunX, sunY, sunR * 2.3);
+  halo.addColorStop(0, "rgba(255, 196, 118, 0.36)");
+  halo.addColorStop(0.45, "rgba(255, 76, 148, 0.20)");
+  halo.addColorStop(1, "rgba(255, 76, 148, 0)");
+  ctx.fillStyle = halo;
+  ctx.fillRect(0, 0, W, horizonY + 120);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, W, horizonY);
+  ctx.clip();
+  const sunGrad = ctx.createLinearGradient(sunX, sunY - sunR, sunX, horizonY);
+  sunGrad.addColorStop(0, "#ffe88a");
+  sunGrad.addColorStop(0.55, "#ff8b59");
+  sunGrad.addColorStop(1, "#ff3c88");
+  ctx.fillStyle = sunGrad;
+  ctx.beginPath();
+  ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "rgba(68, 22, 66, 0.55)";
+  for (let i = 0; i < 6; i++) {
+    const sy = horizonY - 12 - i * 22;
+    const sh = 9 - i * 1.0;
+    ctx.fillRect(sunX - sunR, sy, sunR * 2, sh);
+  }
+  ctx.restore();
+
+  // Ocean
+  const sea = ctx.createLinearGradient(0, horizonY, 0, H);
+  sea.addColorStop(0, "#381645");
+  sea.addColorStop(0.35, "#1a0d2c");
+  sea.addColorStop(1, "#0a0616");
+  ctx.fillStyle = sea;
+  ctx.fillRect(0, horizonY, W, H - horizonY);
+
+  for (let i = 0; i < 32; i++) {
+    const frac = i / 32;
+    const y = horizonY + 6 + Math.pow(frac, 1.45) * 310;
+    const w = lerp(380, 44, frac) + Math.sin(t * 2.6 + i * 0.9) * 28;
+    const xOff = Math.sin(t * 1.8 + i * 1.4) * (10 + frac * 22);
+    ctx.fillStyle = i % 2 === 0
+      ? `rgba(255, 198, 128, ${0.42 * (1 - frac * 0.72)})`
+      : `rgba(255, 92, 165, ${0.34 * (1 - frac * 0.72)})`;
+    ctx.fillRect(sunX - w / 2 + xOff, y, w, 2.5 + frac * 3.5);
+  }
+
+  // Subtle Miami skyline silhouette on left horizon
+  const buildings = [
+    [60, 75, 42], [110, 125, 46], [164, 95, 38], [210, 155, 52],
+    [270, 110, 44], [322, 82, 36], [365, 130, 48], [420, 68, 40]
+  ];
+  for (const [bx, bh, bw] of buildings) {
+    ctx.fillStyle = "rgba(22, 10, 38, 0.88)";
+    ctx.fillRect(bx, horizonY - bh, bw, bh + 4);
+    ctx.fillStyle = "rgba(96, 213, 255, 0.55)";
+    ctx.fillRect(bx + 3, horizonY - bh + 2, bw - 6, 2);
+  }
+
+  // Swaying foreground Vice City palm silhouettes
+  const sw = Math.sin(t * 1.1) * 2.4;
+  drawPalm(ctx, 175, 585, 1.75, 11, "#140922", 0.92, sw);
+  drawPalm(ctx, 325, 675, 1.25, -7, "#1c0e2e", 0.78, -sw * 0.8);
+  drawPalm(ctx, 1625, 660, 1.38, 8, "#1c0e2e", 0.82, sw * 0.9);
+  drawPalm(ctx, 1780, 560, 1.85, -10, "#12081f", 0.94, -sw);
+}
+
+function drawEngineBg(ctx, t) {
+  const W = 1920, H = 1080;
+  const g = ctx.createLinearGradient(0, 0, W, H);
+  g.addColorStop(0, "#07090f");
+  g.addColorStop(0.55, "#0d1222");
+  g.addColorStop(1, "#140c22");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  const r1 = ctx.createRadialGradient(340, 120, 10, 340, 120, 740);
+  r1.addColorStop(0, "rgba(96, 213, 255, 0.16)");
+  r1.addColorStop(1, "rgba(96, 213, 255, 0)");
+  ctx.fillStyle = r1;
+  ctx.fillRect(0, 0, W, H);
+
+  const r2 = ctx.createRadialGradient(1620, 860, 10, 1620, 860, 760);
+  r2.addColorStop(0, "rgba(255, 100, 170, 0.14)");
+  r2.addColorStop(1, "rgba(255, 100, 170, 0)");
+  ctx.fillStyle = r2;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.032)";
+  ctx.lineWidth = 1;
+  for (let x = 0; x < W; x += 80) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+  }
+  for (let y = 0; y < H; y += 80) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  const baseY = 740;
+  const bars = 96;
+  const step = W / bars;
+  for (let i = 0; i < bars; i++) {
+    const u = i / bars;
+    const wave =
+      Math.sin(u * 14 - t * 3.8) * 0.4 +
+      Math.sin(u * 31 + t * 5.2) * 0.35 +
+      Math.cos(u * 7 - t * 1.9) * 0.25;
+    const h = 24 + Math.abs(wave) * 110;
+    const col = ctx.createLinearGradient(0, baseY - h, 0, baseY + h * 0.45);
+    col.addColorStop(0, "rgba(96, 213, 255, 0.26)");
+    col.addColorStop(0.5, "rgba(255, 136, 180, 0.20)");
+    col.addColorStop(1, "rgba(96, 213, 255, 0.02)");
+    ctx.fillStyle = col;
+    ctx.fillRect(i * step + 4, baseY - h, step - 8, h * 1.35);
+  }
+
+  const scrollX = (t * 0.09) % 1.0;
+  const pts = FP_PEAKS.map(p => ({
+    x: ((p.x - scrollX + 1.0) % 1.0) * W,
+    y: 590 + p.y * 230,
+    color: p.color
+  }));
+
+  ctx.lineWidth = 1.4;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i];
+    const b = pts[(i + 3) % pts.length];
+    const dist = Math.hypot(a.x - b.x, a.y - b.y);
+    if (dist < 240) {
+      ctx.strokeStyle = "rgba(96, 213, 255, 0.24)";
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y);
+      ctx.lineTo(b.x, b.y);
+      ctx.stroke();
+    }
+    ctx.fillStyle = a.color;
+    ctx.globalAlpha = 0.58;
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, 3.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+}
+
+function drawGameplayHighwayBg(ctx, t) {
+  const W = 1920, H = 1080;
+  const lt = Math.max(0, t - 14.0);
+  const nightMix = easeInOutCubic(mapRange(lt, 4.6, 6.2));
+  const horizonY = 530;
+
+  const sky = ctx.createLinearGradient(0, 0, 0, horizonY);
+  if (nightMix < 0.99) {
+    sky.addColorStop(0, "#120c29");
+    sky.addColorStop(0.45, "#36184e");
+    sky.addColorStop(0.82, "#a13b78");
+    sky.addColorStop(1, "#ff9768");
+  } else {
+    sky.addColorStop(0, "#050714");
+    sky.addColorStop(0.55, "#0d1230");
+    sky.addColorStop(1, "#2a1847");
+  }
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, horizonY);
+
+  if (nightMix > 0.01 && nightMix < 0.99) {
+    const nSky = ctx.createLinearGradient(0, 0, 0, horizonY);
+    nSky.addColorStop(0, `rgba(5, 7, 20, ${nightMix})`);
+    nSky.addColorStop(0.55, `rgba(13, 18, 48, ${nightMix})`);
+    nSky.addColorStop(1, `rgba(42, 24, 71, ${nightMix})`);
+    ctx.fillStyle = nSky;
+    ctx.fillRect(0, 0, W, horizonY);
+  }
+
+  for (const s of STARS) {
+    const a = (0.28 + 0.55 * nightMix) * (0.5 + 0.5 * Math.sin(t * 2.5 + s.ph));
+    ctx.fillStyle = `rgba(255,255,255,${a})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y * 0.85, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  if (nightMix < 0.95) {
+    const sunG = ctx.createRadialGradient(960, horizonY - 10, 20, 960, horizonY - 10, 560);
+    sunG.addColorStop(0, `rgba(255, 210, 128, ${0.58 * (1 - nightMix)})`);
+    sunG.addColorStop(0.45, `rgba(255, 86, 152, ${0.32 * (1 - nightMix)})`);
+    sunG.addColorStop(1, "rgba(255, 86, 152, 0)");
+    ctx.fillStyle = sunG;
+    ctx.fillRect(0, 0, W, horizonY + 40);
+  }
+
+  const cityCols = 34;
+  for (let i = 0; i < cityCols; i++) {
+    const bx = 480 + i * 28;
+    const bh = 36 + ((i * 53) % 118);
+    ctx.fillStyle = nightMix > 0.5 ? "#0b0c1e" : "#1d1033";
+    ctx.fillRect(bx, horizonY - bh, 22, bh + 2);
+    const neon = i % 3 === 0 ? "#ff66b2" : (i % 3 === 1 ? "#60d5ff" : "#ffe082");
+    ctx.fillStyle = neon;
+    ctx.globalAlpha = 0.45 + 0.35 * nightMix;
+    ctx.fillRect(bx + 2, horizonY - bh + 2, 18, 2);
+    for (let wy = horizonY - bh + 12; wy < horizonY - 8; wy += 12) {
+      if ((i + wy) % 3 !== 0) {
+        ctx.fillStyle = "rgba(255, 240, 210, 0.32)";
+        ctx.fillRect(bx + 5, wy, 4, 4);
+        ctx.fillRect(bx + 12, wy, 4, 4);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  const ground = ctx.createLinearGradient(0, horizonY, 0, H);
+  ground.addColorStop(0, nightMix > 0.5 ? "#0e1024" : "#221233");
+  ground.addColorStop(1, "#070812");
+  ctx.fillStyle = ground;
+  ctx.fillRect(0, horizonY, W, H - horizonY);
+
+  const vpX = 960 + Math.sin(lt * 0.55) * 42;
+  const vpY = horizonY;
+  ctx.beginPath();
+  ctx.moveTo(vpX - 42, vpY);
+  ctx.lineTo(vpX + 42, vpY);
+  ctx.lineTo(W + 240, H);
+  ctx.lineTo(-240, H);
+  ctx.closePath();
+  const roadG = ctx.createLinearGradient(0, vpY, 0, H);
+  roadG.addColorStop(0, "#1c152e");
+  roadG.addColorStop(0.5, "#141322");
+  roadG.addColorStop(1, "#0b0d17");
+  ctx.fillStyle = roadG;
+  ctx.fill();
+
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "rgba(255, 102, 178, 0.65)";
+  ctx.beginPath(); ctx.moveTo(vpX - 42, vpY); ctx.lineTo(-240, H); ctx.stroke();
+  ctx.strokeStyle = "rgba(96, 213, 255, 0.65)";
+  ctx.beginPath(); ctx.moveTo(vpX + 42, vpY); ctx.lineTo(W + 240, H); ctx.stroke();
+
+  const speed = 2.6 + nightMix * 1.1;
+  for (let i = 0; i < 16; i++) {
+    const z0 = ((i / 16) + (lt * speed) % (1 / 16)) % 1.0;
+    const z1 = Math.min(1.0, z0 + 0.032);
+    const y0 = vpY + Math.pow(z0, 2.2) * (H - vpY);
+    const y1 = vpY + Math.pow(z1, 2.2) * (H - vpY);
+    const x0 = vpX + (960 - vpX) * Math.pow(z0, 1.2);
+    const x1 = vpX + (960 - vpX) * Math.pow(z1, 1.2);
+    ctx.strokeStyle = `rgba(255, 224, 130, ${0.15 + z0 * 0.72})`;
+    ctx.lineWidth = 2 + z0 * 8;
+    ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
+
+    for (const lane of [-0.46, 0.46]) {
+      const lx0 = vpX + lane * (42 + Math.pow(z0, 2.2) * 1160);
+      const lx1 = vpX + lane * (42 + Math.pow(z1, 2.2) * 1160);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.08 + z0 * 0.34})`;
+      ctx.lineWidth = 1.5 + z0 * 4;
+      ctx.beginPath(); ctx.moveTo(lx0, y0); ctx.lineTo(lx1, y1); ctx.stroke();
+    }
+  }
+
+  for (let i = 0; i < 10; i++) {
+    const z = ((i / 10) + (lt * 0.55) % 1.0) % 1.0;
+    const p = Math.pow(z, 2.35);
+    const yBase = vpY + p * (H - vpY + 80);
+    const spread = 95 + p * 1180;
+    const sc = 0.16 + p * 1.45;
+    const al = clamp(z * 1.6, 0, 0.92);
+    drawPalm(ctx, vpX - spread, yBase - 280 * sc, sc, -10, "#10081c", al, 0);
+    drawPalm(ctx, vpX + spread, yBase - 280 * sc, sc, 10, "#10081c", al, 0);
+    ctx.fillStyle = i % 2 === 0 ? `rgba(255, 110, 180, ${al * 0.75})` : `rgba(96, 213, 255, ${al * 0.75})`;
+    ctx.beginPath();
+    ctx.arc(vpX - spread * 0.85, yBase - 190 * sc, 4 + p * 10, 0, Math.PI * 2);
+    ctx.arc(vpX + spread * 0.85, yBase - 190 * sc, 4 + p * 10, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const carX = 960 + Math.sin(lt * 1.2) * 18;
+  const carY = 742 + Math.sin(lt * 7.5) * 1.8;
+  ctx.save();
+  ctx.translate(carX, carY);
+  const tailGlow = ctx.createRadialGradient(0, 42, 10, 0, 52, 230);
+  tailGlow.addColorStop(0, "rgba(255, 38, 92, 0.42)");
+  tailGlow.addColorStop(0.5, "rgba(255, 48, 120, 0.14)");
+  tailGlow.addColorStop(1, "rgba(255, 48, 120, 0)");
+  ctx.fillStyle = tailGlow;
+  ctx.fillRect(-250, -30, 500, 180);
+
+  ctx.fillStyle = "#121020";
+  ctx.beginPath();
+  ctx.moveTo(-155, 46);
+  ctx.lineTo(-148, 2);
+  ctx.lineTo(-102, -46);
+  ctx.lineTo(102, -46);
+  ctx.lineTo(148, 2);
+  ctx.lineTo(155, 46);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 180, 220, 0.32)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  ctx.fillStyle = "rgba(96, 213, 255, 0.18)";
+  ctx.beginPath();
+  ctx.moveTo(-88, -38);
+  ctx.lineTo(88, -38);
+  ctx.lineTo(116, -6);
+  ctx.lineTo(-116, -6);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = "#ff2e63";
+  ctx.shadowColor = "#ff2e63";
+  ctx.shadowBlur = 24;
+  ctx.fillRect(-132, 6, 68, 13);
+  ctx.fillRect(64, 6, 68, 13);
+  ctx.fillStyle = "#ffe6ef";
+  ctx.fillRect(-124, 10, 52, 4);
+  ctx.fillRect(72, 10, 52, 4);
+  ctx.shadowBlur = 0;
+  ctx.restore();
+
+  if (nightMix > 0.05) {
+    const flashR = Math.pow(0.5 + 0.5 * Math.sin(t * 11.5), 3) * 0.22 * nightMix;
+    const flashB = Math.pow(0.5 + 0.5 * Math.cos(t * 11.5), 3) * 0.24 * nightMix;
+    const gR = ctx.createRadialGradient(220, 280, 20, 220, 280, 680);
+    gR.addColorStop(0, `rgba(255, 45, 95, ${flashR})`);
+    gR.addColorStop(1, "rgba(255, 45, 95, 0)");
+    ctx.fillStyle = gR;
+    ctx.fillRect(0, 0, W, H);
+
+    const gB = ctx.createRadialGradient(1700, 280, 20, 1700, 280, 680);
+    gB.addColorStop(0, `rgba(56, 178, 255, ${flashB})`);
+    gB.addColorStop(1, "rgba(56, 178, 255, 0)");
+    ctx.fillStyle = gB;
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+function drawSettingsPurpleBg(ctx, t) {
+  const W = 1920, H = 1080;
+  const g = ctx.createLinearGradient(0, H, 1280, -320);
+  g.addColorStop(0, "#1c1228");
+  g.addColorStop(0.5, "#3a2346");
+  g.addColorStop(1, "#6b3668");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  const sw = Math.sin(t * 0.9) * 1.8;
+  drawPalm(ctx, 1180, 920, 1.5, -8, "#22122e", 0.38, sw);
+  drawPalm(ctx, 1420, 810, 2.0, 7, "#1e1029", 0.45, -sw);
+  drawPalm(ctx, 1690, 770, 2.3, 4, "#190d23", 0.54, sw * 0.7);
+  drawPalm(ctx, 1850, 840, 1.9, -9, "#150a1e", 0.62, -sw * 0.8);
+}
+
+function drawAmbientFx(ctx, t) {
+  ctx.clearRect(0, 0, 1920, 1080);
+  for (let i = 0; i < 24; i++) {
+    const x = ((i * 193.3 + t * (16 + (i % 4) * 7)) % 2020) - 50;
+    const y = ((i * 117.7 - t * (9 + (i % 3) * 5)) % 1180 + 1180) % 1180 - 50;
+    const r = 1.5 + (i % 3) * 1.3;
+    const a = 0.08 + 0.1 * (0.5 + 0.5 * Math.sin(t * 1.7 + i));
+    ctx.fillStyle = i % 2 === 0 ? `rgba(255, 190, 225, ${a})` : `rgba(140, 225, 255, ${a})`;
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const cuts = [6.5, 14.0, 25.0, 32.5, 39.5];
+  for (const c of cuts) {
+    const dt = Math.abs(t - c);
+    if (dt < 0.24) {
+      const a = (1 - dt / 0.24) * 0.22;
+      ctx.fillStyle = `rgba(255, 220, 245, ${a})`;
+      ctx.fillRect(0, 0, 1920, 1080);
+    }
+  }
+}
+
+const el = id => document.getElementById(id);
+
+function setSceneVis(id, opacity, yShift = 0, scale = 1) {
+  const s = el(id);
+  s.style.opacity = opacity.toFixed(4);
+  s.style.transform = `translate3d(0, ${yShift.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+}
+
+window.renderAt = function(t) {
+  if (t < 6.5) {
+    drawViceSunsetBg(bg, t);
+  } else if (t < 14.0) {
+    drawEngineBg(bg, t);
+  } else if (t < 25.0) {
+    drawGameplayHighwayBg(bg, t);
+  } else if (t < 32.5) {
+    const g = bg.createLinearGradient(0, 0, 1920, 1080);
+    g.addColorStop(0, "#0b0816");
+    g.addColorStop(0.5, "#1b1030");
+    g.addColorStop(1, "#0d0c1c");
+    bg.fillStyle = g;
+    bg.fillRect(0, 0, 1920, 1080);
+    const orb1 = bg.createRadialGradient(420, 420, 20, 420, 420, 620);
+    orb1.addColorStop(0, "rgba(255, 102, 178, 0.16)");
+    orb1.addColorStop(1, "rgba(255, 102, 178, 0)");
+    bg.fillStyle = orb1; bg.fillRect(0, 0, 1920, 1080);
+    const orb2 = bg.createRadialGradient(1520, 680, 20, 1520, 680, 660);
+    orb2.addColorStop(0, "rgba(96, 213, 255, 0.16)");
+    orb2.addColorStop(1, "rgba(96, 213, 255, 0)");
+    bg.fillStyle = orb2; bg.fillRect(0, 0, 1920, 1080);
+  } else if (t < 39.5) {
+    drawSettingsPurpleBg(bg, t);
+  } else {
+    drawViceSunsetBg(bg, t);
+  }
+
+  const s1Op = (t < 6.5) ? Math.min(easeOutCubic(mapRange(t, 0.0, 0.4)), 1 - easeInOutCubic(mapRange(t, 6.0, 6.5))) : 0;
+  const s2Op = (t >= 6.2 && t < 14.2) ? Math.min(easeOutCubic(mapRange(t, 6.4, 7.0)), 1 - easeInOutCubic(mapRange(t, 13.5, 14.0))) : 0;
+  const s3Op = (t >= 13.8 && t < 25.2) ? Math.min(easeOutCubic(mapRange(t, 14.0, 14.6)), 1 - easeInOutCubic(mapRange(t, 24.5, 25.0))) : 0;
+  const s4Op = (t >= 24.8 && t < 32.7) ? Math.min(easeOutCubic(mapRange(t, 25.0, 25.6)), 1 - easeInOutCubic(mapRange(t, 32.0, 32.5))) : 0;
+  const s5Op = (t >= 32.3 && t < 39.7) ? Math.min(easeOutCubic(mapRange(t, 32.5, 33.1)), 1 - easeInOutCubic(mapRange(t, 39.0, 39.5))) : 0;
+  const s6Op = (t >= 39.3) ? Math.min(easeOutCubic(mapRange(t, 39.5, 40.3)), 1 - easeInOutCubic(mapRange(t, 44.3, 45.0))) : 0;
+
+  setSceneVis("scene1", s1Op);
+  if (s1Op > 0) {
+    const hookOut = easeInOutCubic(mapRange(t, 2.0, 2.55));
+    el("hookWrap").style.opacity = (1 - hookOut).toFixed(3);
+    el("hookWrap").style.transform = `translate3d(0, ${(-hookOut * 48).toFixed(2)}px, 0)`;
+
+    const p1 = easeOutCubic(mapRange(t, 0.25, 0.8));
+    const p2 = easeOutCubic(mapRange(t, 0.55, 1.1));
+    const p3 = easeOutCubic(mapRange(t, 0.85, 1.4));
+    const hs = easeOutCubic(mapRange(t, 1.05, 1.6));
+    [["hp1", p1], ["hp2", p2], ["hp3", p3], ["hookSub", hs]].forEach(([id, v]) => {
+      el(id).style.opacity = v.toFixed(3);
+      el(id).style.transform = `translate3d(0, ${((1 - v) * 28).toFixed(2)}px, 0)`;
+    });
+
+    const brandIn = easeOutCubic(mapRange(t, 2.3, 2.8));
+    const split = easeOutQuint(mapRange(t, 2.75, 3.65));
+    el("brandStage").style.opacity = brandIn.toFixed(3);
+    const iconX = lerp(0, -278, split);
+    const iconS = lerp(1.18, 1.0, split);
+    el("s1Icon").style.transform = `translate3d(${iconX.toFixed(2)}px, 0, 0) scale(${iconS.toFixed(4)})`;
+    el("s1WordInner").style.transform = `translate3d(${(-580 * (1 - split)).toFixed(2)}px, 0, 0)`;
+    el("s1WordInner").style.opacity = clamp(split * 1.4).toFixed(3);
+
+    const tagP = easeOutCubic(mapRange(t, 3.55, 4.2));
+    const bdgP = easeOutCubic(mapRange(t, 3.9, 4.6));
+    el("s1Tag").style.opacity = tagP.toFixed(3);
+    el("s1Tag").style.transform = `translate3d(0, ${((1 - tagP) * 22).toFixed(2)}px, 0)`;
+    el("s1Badges").style.opacity = bdgP.toFixed(3);
+    el("s1Badges").style.transform = `translate3d(0, ${((1 - bdgP) * 20).toFixed(2)}px, 0)`;
+  }
+
+  setSceneVis("scene2", s2Op);
+  if (s2Op > 0) {
+    const lt = t - 6.5;
+    for (let i = 0; i < 4; i++) {
+      const p = easeOutCubic(mapRange(lt, 0.35 + i * 0.28, 1.05 + i * 0.28));
+      const card = el("pCard" + i);
+      card.style.opacity = p.toFixed(3);
+      card.style.transform = `translate3d(0, ${((1 - p) * 34).toFixed(2)}px, 0)`;
+    }
+    const statP = easeOutCubic(mapRange(lt, 1.35, 3.4));
+    el("statsGrid").style.opacity = easeOutCubic(mapRange(lt, 1.2, 1.9)).toFixed(3);
+    el("statTracks").textContent = Math.round(41392 * statP).toLocaleString("en-US");
+    el("statCues").textContent = Math.round(148034 * statP).toLocaleString("en-US");
+    const fpWan = (4095 * statP);
+    el("statFp").textContent = statP >= 0.99 ? "4,095 万+" : `${Math.round(fpWan).toLocaleString("en-US")} 万`;
+  }
+
+  setSceneVis("scene3", s3Op);
+  if (s3Op > 0) {
+    const lt = t - 14.0;
+    const tvScale = lerp(0.955, 1.0, easeOutCubic(mapRange(lt, 0, 1.0)));
+    el("tvBezel").style.transform = `scale(${tvScale.toFixed(4)})`;
+
+    const esShift = Math.sin(lt * 1.4) * 2.5;
+    el("esBadge").style.transform = `translate3d(${esShift.toFixed(2)}px, 0, 0)`;
+
+    const polIn = easeOutCubic(mapRange(lt, 0.45, 1.1));
+    const polSw = mapRange(lt, 5.2, 5.75);
+    const polPulse = polSw > 0 && polSw < 1 ? (1 - Math.sin(polSw * Math.PI) * 0.75) : 1;
+    el("hudPolice").style.opacity = (polIn * polPulse).toFixed(3);
+    el("hudPolice").style.transform = `translate3d(${((1 - polIn) * -42).toFixed(2)}px, 0, 0)`;
+    if (lt < 5.45) {
+      el("polZh").textContent = "所有单位注意，嫌疑车辆正沿海岸公路向北逃逸。";
+      el("polEn").textContent = "All units, suspect heading north on coastal highway.";
+    } else {
+      el("polZh").textContent = "空中单位正在接手追踪，请求地面封锁海滨大道。";
+      el("polEn").textContent = "Air unit taking over pursuit, requesting coastal roadblock.";
+    }
+
+    const npcIn = easeOutCubic(mapRange(lt, 0.7, 1.25));
+    const npcSw = mapRange(lt, 5.1, 5.7);
+    const npcPulse = npcSw > 0 && npcSw < 1 ? (1 - Math.sin(npcSw * Math.PI) * 0.85) : 1;
+    el("hudNpc").style.opacity = (npcIn * npcPulse).toFixed(3);
+    if (lt < 5.4) {
+      el("npcZh").textContent = "小心前面那辆车！";
+      el("npcEn").textContent = "Watch out for that car!";
+    } else {
+      el("npcZh").textContent = "先别开枪，等我们甩掉后面的巡逻车再说！";
+      el("npcEn").textContent = "Hold your fire until we shake the patrol cars!";
+    }
+
+    const radIn = easeOutCubic(mapRange(lt, 0.35, 1.0));
+    const sw1 = mapRange(lt, 3.25, 3.75);
+    const sw2 = mapRange(lt, 6.95, 7.45);
+    let radOp = radIn;
+    if (sw1 > 0 && sw1 < 1) radOp *= (1 - Math.sin(sw1 * Math.PI) * 0.82);
+    if (sw2 > 0 && sw2 < 1) radOp *= (1 - Math.sin(sw2 * Math.PI) * 0.82);
+    el("hudRadio").style.opacity = radOp.toFixed(3);
+    el("hudRadio").style.transform = `translate3d(${((1 - radIn) * 44).toFixed(2)}px, 0, 0)`;
+
+    const radBox = el("hudRadio");
+    const radLogo = el("radLogo");
+    if (lt < 3.5) {
+      radBox.style.borderRightColor = "#ff66b2";
+      el("radTitle").textContent = "Flash FM";
+      el("radSub").textContent = "电台节目 · Vice City";
+      if (!radLogo.src.endsWith("flash_fm.webp")) radLogo.src = "/assets/station_icons/flash_fm.webp";
+      el("radPrev").textContent = "沿着海岸走。";
+      el("radZh").style.color = "#ffffff";
+      el("radZh").textContent = "霓虹正在海滨大道上为你闪耀，欢迎回到 Flash FM。";
+      el("radEn").textContent = "Neon is shining down Ocean Drive, welcome back to Flash FM.";
+    } else if (lt < 7.2) {
+      radBox.style.borderRightColor = "#ffe082";
+      el("radTitle").textContent = "♪ Kuku-Cha Ku-Cha";
+      el("radSub").textContent = "HANSEL Y RAUL · Radio La Ola";
+      if (!radLogo.src.endsWith("la_ola.webp")) radLogo.src = "/assets/station_icons/la_ola.webp";
+      el("radPrev").textContent = "节奏响起，感受迈阿密的热浪。";
+      el("radZh").style.color = "#ffe082";
+      el("radZh").textContent = "今夜别停下，跟着节奏摇摆。";
+      el("radEn").textContent = "Don't stop tonight, move to the rhythm.";
+    } else {
+      radBox.style.borderRightColor = "#5fa4ff";
+      el("radTitle").textContent = "WKTT Talk Radio";
+      el("radSub").textContent = "谈话节目 · Leonida";
+      if (!radLogo.src.endsWith("wktt.webp")) radLogo.src = "/assets/station_icons/wktt.webp";
+      el("radPrev").textContent = "热线电话已经接通。";
+      el("radZh").style.color = "#ffffff";
+      el("radZh").textContent = "各位听众晚上好，罪恶城的夜生活才刚刚开始。";
+      el("radEn").textContent = "Good evening callers, Vice City nightlife is just getting started.";
+    }
+
+    el("legRadio").classList.toggle("active", lt < 4.5 || lt >= 7.0);
+    el("legPolice").classList.toggle("active", lt >= 4.5 && lt < 7.0);
+    el("legNpc").classList.toggle("active", lt >= 1.5 && lt < 6.5);
+  }
+
+  setSceneVis("scene4", s4Op);
+  if (s4Op > 0) {
+    const lt = t - 25.0;
+    const rowLoop = 11 * 374;
+    const x1 = -(lt * 175) % rowLoop;
+    const x2 = -1600 + ((lt * 165) % rowLoop);
+    el("marqueeRow1").style.transform = `translate3d(${x1.toFixed(2)}px, 0, 0)`;
+    el("marqueeRow2").style.transform = `translate3d(${x2.toFixed(2)}px, 0, 0)`;
+    const pb = easeOutCubic(mapRange(lt, 0.5, 1.3));
+    el("packsBar").style.opacity = pb.toFixed(3);
+    el("packsBar").style.transform = `translate3d(0, ${((1 - pb) * 28).toFixed(2)}px, 0)`;
+  }
+
+  setSceneVis("scene5", s5Op);
+  if (s5Op > 0) {
+    const lt = t - 32.5;
+    const leftIn = easeOutCubic(mapRange(lt, 0.15, 0.9));
+    const rightIn = easeOutCubic(mapRange(lt, 0.4, 1.2));
+    el("tvSettingsCard").style.opacity = leftIn.toFixed(3);
+    el("tvSettingsCard").style.transform = `translate3d(${((1 - leftIn) * -36).toFixed(2)}px, 0, 0)`;
+    el("phoneWrap").style.opacity = rightIn.toFixed(3);
+    el("phoneWrap").style.transform = `translate3d(${((1 - rightIn) * 36).toFixed(2)}px, 0, 0)`;
+
+    const activePreset = Math.floor(lt / 1.55) % 4;
+    for (let i = 0; i < 4; i++) {
+      el("pre" + i).classList.toggle("focused", i === activePreset);
+    }
+
+    const beatPulse = 0.55 + 0.45 * Math.pow(Math.abs(Math.sin(t * Math.PI * 1.8)), 1.6);
+    const db = (-22.0 + beatPulse * 11.2).toFixed(1);
+    el("dbReadout").textContent = `${db} dB`;
+    for (let i = 0; i < 20; i++) {
+      const thresh = i / 20;
+      const lvl = clamp((beatPulse + 0.14 * Math.sin(t * 9 + i * 0.7) - thresh) * 4.5, 0.14, 1.0);
+      el("mb" + i).style.opacity = lvl.toFixed(2);
+      el("mb" + i).style.transform = `scaleY(${(0.35 + 0.65 * lvl).toFixed(2)})`;
+    }
+  }
+
+  setSceneVis("scene6", s6Op);
+  if (s6Op > 0) {
+    const lt = t - 39.5;
+    const lIn = easeOutCubic(mapRange(lt, 0.2, 1.0));
+    const hIn = easeOutCubic(mapRange(lt, 0.65, 1.4));
+    const pIn = easeOutCubic(mapRange(lt, 1.05, 1.75));
+    const cIn = easeOutCubic(mapRange(lt, 1.4, 2.1));
+    el("outroLockup").style.opacity = lIn.toFixed(3);
+    el("outroLockup").style.transform = `scale(${lerp(0.92, 1.0, lIn).toFixed(4)})`;
+    el("outroHeadline").style.opacity = hIn.toFixed(3);
+    el("outroHeadline").style.transform = `translate3d(0, ${((1 - hIn) * 26).toFixed(2)}px, 0)`;
+    el("outroPills").style.opacity = pIn.toFixed(3);
+    el("outroPills").style.transform = `translate3d(0, ${((1 - pIn) * 22).toFixed(2)}px, 0)`;
+    el("outroCredits").style.opacity = cIn.toFixed(3);
+  }
+
+  drawAmbientFx(fx, t);
+};
+
+window.renderAt(0.0);
+</script>
+</body>
+</html>
