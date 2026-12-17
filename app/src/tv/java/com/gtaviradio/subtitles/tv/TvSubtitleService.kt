@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -14,6 +15,7 @@ import android.os.Build
 import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import com.gtaviradio.subtitles.R
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -66,6 +68,9 @@ class TvSubtitleService : Service() {
             return START_NOT_STICKY
         }
         running = true
+        if (TvCompanionServer.isEnabled(this)) {
+            TvCompanionServer.start(applicationContext)
+        }
         val previous = worker
         previous?.cancel()
         prefs.edit().remove(KEY_HDMI).putString(TvMode.KEY, mode.name)
@@ -95,6 +100,11 @@ class TvSubtitleService : Service() {
                         }
                     }
                 ) { main, radioStream, police, immediateClear ->
+                    if (!immediateClear) {
+                        CaptionHistory.record(main)
+                        CaptionHistory.record(radioStream)
+                        CaptionHistory.record(police)
+                    }
                     val radioActive = radioStream.text.isNotBlank() || radioStream.pack == "radio" || radioStream.pack == "music"
                     val locked = main.text.isNotBlank() || radioActive || police.text.isNotBlank()
                     renderer.setIndicatorState(
@@ -102,7 +112,8 @@ class TvSubtitleService : Service() {
                         else CaptionRenderer.IndicatorState.LISTENING
                     )
                     renderer.show(main)
-                    renderer.showRadioStream(radioStream, clearDelayMs = if (immediateClear) 0L else 8500L)
+                    val radioHold = if (immediateClear) 0L else CaptionAppearance.read(this@TvSubtitleService).radioHoldMs()
+                    renderer.showRadioStream(radioStream, clearDelayMs = radioHold)
                     renderer.showPolice(police)
                 }
             } catch (cancelled: CancellationException) {
@@ -155,11 +166,35 @@ class TvSubtitleService : Service() {
         private val indicatorEnabled = MutableStateFlow(true)
         const val KEY_HDMI = "hdmi_status"
         const val KEY_ES_INDICATOR = "es_indicator_enabled"
+        const val KEY_AUTO_STANDBY = "auto_standby_enabled"
         fun isIndicatorEnabled(prefs: SharedPreferences): Boolean = prefs.getBoolean(KEY_ES_INDICATOR, true)
         fun toggleIndicator(prefs: SharedPreferences) {
             val next = !isIndicatorEnabled(prefs)
             prefs.edit().putBoolean(KEY_ES_INDICATOR, next).apply()
             indicatorEnabled.value = next
+        }
+        fun isAutoStandbyEnabled(prefs: SharedPreferences): Boolean = prefs.getBoolean(KEY_AUTO_STANDBY, false)
+        fun toggleAutoStandby(prefs: SharedPreferences) {
+            val next = !isAutoStandbyEnabled(prefs)
+            prefs.edit().putBoolean(KEY_AUTO_STANDBY, next).apply()
+        }
+        fun tryAutoStandby(context: Context) {
+            val prefs = TvMode.preferences(context)
+            if (running || !isAutoStandbyEnabled(prefs)) return
+            if (TvAccessibilityService.status.value != TvAccessibilityService.Status.READY) return
+            if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+            val inputs = HdmiInput.list(context)
+            val savedKey = HdmiInput.lastInputKey(prefs)
+            val target = HdmiInput.preferred(inputs, savedKey, HdmiInput.active(context), HdmiInput.profile?.port)
+            if (target == null || target.unavailable) return
+            runCatching {
+                ContextCompat.startForegroundService(
+                    context,
+                    Intent(context, TvSubtitleService::class.java)
+                        .setAction(ACTION_START)
+                        .putExtra(EXTRA_INPUT, target.key)
+                )
+            }
         }
         var running = false
             private set

@@ -1,6 +1,7 @@
 package com.gtaviradio.subtitles.tv
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import com.gtaviradio.subtitles.audio.EngineState
 import com.gtaviradio.subtitles.audio.RecognitionController
@@ -9,104 +10,145 @@ import com.gtaviradio.subtitles.data.SensitivityLevel
 import com.gtaviradio.subtitles.data.SubtitleSettings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 
 internal class HdmiRecognitionSession(private val context: Context, private val input: HdmiInput) {
+    @Volatile
+    private var cachedAppearance: CaptionAppearance = CaptionAppearance.read(context)
+    private var basePacksVerified = false
+
     suspend fun run(
         homeVisible: StateFlow<Boolean>,
         status: (String) -> Unit,
         onAlert: (Boolean) -> Unit,
         render: (TvCaption, TvCaption, TvCaption, Boolean) -> Unit
     ) {
-        input.observeSelection(context).combine(homeVisible) { selected, visible ->
-            when {
-                visible -> 1 to "返回首页，识别暂停"
-                !selected -> 2 to "等待切换到 ${input.label}"
-                else -> 0 to ""
+        val appearancePrefs = CaptionAppearance.preferences(context)
+        val appearanceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            cachedAppearance = CaptionAppearance.read(context)
+        }
+        appearancePrefs.registerOnSharedPreferenceChangeListener(appearanceListener)
+        cachedAppearance = CaptionAppearance.read(context)
+
+        val controller = RecognitionController(
+            HdmiAudioCapture(context, input),
+            broadcastCoastSeconds = 3.0,
+            separatePoliceChannel = true
+        )
+
+        try {
+            input.observeSelection(context).combine(homeVisible) { selected, visible ->
+                when {
+                    visible -> 1 to "返回首页，识别暂停"
+                    !selected -> 2 to "等待切换到 ${input.label}"
+                    else -> 0 to ""
+                }
+            }.distinctUntilChanged().collectLatest { (code, waiting) ->
+                if (code != 0) {
+                    onAlert(code == 2)
+                    status(waiting)
+                    return@collectLatest
+                }
+                onAlert(false)
+                if (HdmiInput.profile?.port == 3) {
+                    status("等待后台窗口就绪")
+                    delay(5_000)
+                }
+                recognize(controller, status, onAlert, render)
             }
-        }.distinctUntilChanged().collectLatest { (code, waiting) ->
-            if (code != 0) {
-                onAlert(code == 2)
-                status(waiting)
-                return@collectLatest
+        } finally {
+            appearancePrefs.unregisterOnSharedPreferenceChangeListener(appearanceListener)
+            withContext(NonCancellable + Dispatchers.IO) {
+                controller.release()
+                Log.i(TAG, "HDMI recognition released")
             }
-            onAlert(false)
-            if (HdmiInput.profile?.port == 3) {
-                status("等待后台窗口就绪")
-                delay(5_000)
-            }
-            recognize(status, render)
         }
     }
 
-    private suspend fun recognize(status: (String) -> Unit, render: (TvCaption, TvCaption, TvCaption, Boolean) -> Unit) {
-        val controller = RecognitionController(
-            context,
-            HdmiAudioCapture(context, input),
-            broadcastCoastSeconds = 3.0,
-            enableDebugTelemetry = false,
-            separatePoliceChannel = true
-        )
+    private suspend fun recognize(
+        controller: RecognitionController,
+        status: (String) -> Unit,
+        onAlert: (Boolean) -> Unit,
+        render: (TvCaption, TvCaption, TvCaption, Boolean) -> Unit
+    ) {
         try {
-            status("正在加载指纹库")
             val hasPolicePack = withContext(Dispatchers.IO) {
                 val manager = ResourcePackManager(context)
-                check(context.assets.list("packs").orEmpty().toList().containsAll(ResourcePackManager.BUNDLED_PACK_IDS)) {
-                    "此安装包缺少基础指纹库，请安装完整版"
+                if (!basePacksVerified) {
+                    status("正在加载指纹库")
+                    check(context.assets.list("packs").orEmpty().toList().containsAll(ResourcePackManager.BUNDLED_PACK_IDS)) {
+                        "此安装包缺少基础指纹库，请安装完整版"
+                    }
+                    manager.ensureAllDefaultPacksExtracted()
+                    basePacksVerified = true
                 }
-                manager.ensureAllDefaultPacksExtracted()
                 val packs = manager.listInstalledPacks()
+                // RecognitionController.loadPacks is a no-op when pack signature is unchanged,
+                // keeping mapped fingerprint indexes warm across brief home/settings switches.
                 controller.loadPacks(packs)
                 val loaded = controller.uiState.value
                 check(loaded.engineState != EngineState.ERROR) { loaded.statusMessage }
-                val initialAppearance = CaptionAppearance.read(context)
+                val initialAppearance = cachedAppearance
                 val hasPol = packs.any { it.id == "police" }
                 controller.updateSettings(SubtitleSettings(
                     micGain = 1f,
                     syncOffsetMs = -initialAppearance.offsetMs,
                     enablePolice = hasPol && initialAppearance.policeEnabled,
                     policeMinHoldSec = initialAppearance.policeMinHoldSec(),
-                    sensitivityLevel = SensitivityLevel.EXTREME
+                    sensitivityLevel = sensitivityFromCode(initialAppearance.sensitivityCode())
                 ))
                 hasPol
             }
             controller.start()
             var lastState = ""
+            var lastCaptureAlert = false
             var nextLog = 0L
-            var syncedOffsetMs = CaptionAppearance.read(context).offsetMs
-            var syncedPoliceEnabled = CaptionAppearance.read(context).policeEnabled
-            var syncedPoliceHoldSec = CaptionAppearance.read(context).policeMinHoldSec()
+            val initialSynced = cachedAppearance
+            var syncedOffsetMs = initialSynced.offsetMs
+            var syncedPoliceEnabled = initialSynced.policeEnabled
+            var syncedPoliceHoldSec = initialSynced.policeMinHoldSec()
+            var syncedSensitivity = initialSynced.sensitivityCode()
             controller.uiState.map { state ->
                 check(state.engineState != EngineState.ERROR) { state.statusMessage }
-                val locked = state.isRunning && state.engineState == EngineState.LOCKED
-                val summary = if (locked) "已匹配 · ${state.packId} #${state.trackN}" else state.engineState.label
+                if (state.captureAlert != lastCaptureAlert) {
+                    lastCaptureAlert = state.captureAlert
+                    onAlert(state.captureAlert)
+                }
+                val locked = state.isRunning && state.engineState == EngineState.LOCKED && !state.captureAlert
+                val summary = when {
+                    state.captureAlert -> state.captureAlertMessage.ifBlank { "信号重连中…" }
+                    locked -> "已匹配 · ${state.packId} #${state.trackN}"
+                    else -> state.engineState.label
+                }
                 val now = android.os.SystemClock.elapsedRealtime()
                 if (lastState != summary || now >= nextLog) {
-                    Log.i(TAG, "state=${state.engineState} pack=${state.packId} track=${state.trackN} votes=${state.votes} level=${state.levelDb.toInt()}dB")
+                    Log.i(TAG, "state=${state.engineState} pack=${state.packId} track=${state.trackN} votes=${state.votes} level=${state.levelDb.toInt()}dB alert=${state.captureAlert}")
                     status(summary)
                     nextLog = now + 10000
                     lastState = summary
                 }
-                val appearance = CaptionAppearance.read(context)
+                val appearance = cachedAppearance
                 if (appearance.offsetMs != syncedOffsetMs ||
                     appearance.policeEnabled != syncedPoliceEnabled ||
-                    appearance.policeMinHoldSec() != syncedPoliceHoldSec
+                    appearance.policeMinHoldSec() != syncedPoliceHoldSec ||
+                    appearance.sensitivityCode() != syncedSensitivity
                 ) {
                     syncedOffsetMs = appearance.offsetMs
                     syncedPoliceEnabled = appearance.policeEnabled
                     syncedPoliceHoldSec = appearance.policeMinHoldSec()
+                    syncedSensitivity = appearance.sensitivityCode()
                     controller.updateSettings(SubtitleSettings(
                         micGain = 1f,
                         syncOffsetMs = -syncedOffsetMs,
                         enablePolice = hasPolicePack && syncedPoliceEnabled,
                         policeMinHoldSec = syncedPoliceHoldSec,
-                        sensitivityLevel = SensitivityLevel.EXTREME
+                        sensitivityLevel = sensitivityFromCode(syncedSensitivity)
                     ))
                 }
                 var main = TvCaption("")
@@ -168,12 +210,15 @@ internal class HdmiRecognitionSession(private val context: Context, private val 
                 render(TvCaption(""), TvCaption(""), TvCaption(""), true)
             } finally {
                 withContext(NonCancellable + Dispatchers.IO) {
-                    controller.release()
-                    Log.i(TAG, "HDMI recognition released")
+                    controller.stop()
+                    Log.i(TAG, "HDMI recognition paused")
                 }
             }
         }
     }
+
+    private fun sensitivityFromCode(code: Int): SensitivityLevel =
+        SensitivityLevel.values().firstOrNull { it.code == code } ?: SensitivityLevel.EXTREME
 
     private companion object {
         const val TAG = "GameSubHdmi"

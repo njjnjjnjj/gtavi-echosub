@@ -12,12 +12,14 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class TvPoliceUploadServer(
     private val context: Context,
@@ -27,6 +29,7 @@ internal class TvPoliceUploadServer(
 ) {
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
+    private val uploading = AtomicBoolean(false)
     @Volatile
     var port: Int = DEFAULT_PORT
         private set
@@ -36,7 +39,11 @@ internal class TvPoliceUploadServer(
     fun start(): String? {
         if (isRunning) return url()
         val ip = findLocalIpv4() ?: return null
-        val socket = ServerSocket(DEFAULT_PORT).apply { reuseAddress = true }
+        val socket = try {
+            ServerSocket(DEFAULT_PORT).apply { reuseAddress = true }
+        } catch (_: IOException) {
+            ServerSocket(0).apply { reuseAddress = true }
+        }
         serverSocket = socket
         port = socket.localPort
         acceptJob = scope.launch(Dispatchers.IO) {
@@ -81,22 +88,30 @@ internal class TvPoliceUploadServer(
                         writeResponse(output, 400, "Bad Request", "text/plain; charset=utf-8", "缺少有效的 Content-Length".toByteArray())
                         return
                     }
-                    onState("正在接收并解压扩展包…")
-                    val importer = PolicePackImporter(context)
-                    val result = importer.importFromStream(contentLength, { p: ImportProgress ->
-                        val mb = p.bytesWritten / (1024 * 1024)
-                        val pct = if (p.totalBytes > 0) ((p.bytesWritten * 100) / p.totalBytes).coerceIn(0, 100) else 0
-                        onState("正在写入警用库：$pct%（$mb MB · ${p.currentFile}）")
-                    }) {
-                        BoundedInputStream(input, contentLength)
+                    if (!uploading.compareAndSet(false, true)) {
+                        writeResponse(output, 409, "Conflict", "text/plain; charset=utf-8", "已有上传任务正在进行，请勿重复提交".toByteArray())
+                        return
                     }
-                    result.onSuccess {
-                        writeResponse(output, 200, "OK", "text/plain; charset=utf-8", "警用电台扩展包导入成功！".toByteArray())
-                    }.onFailure { err ->
-                        val msg = err.message ?: "导入失败"
-                        writeResponse(output, 400, "Bad Request", "text/plain; charset=utf-8", msg.toByteArray())
+                    try {
+                        onState("正在接收并解压扩展包…")
+                        val importer = PolicePackImporter(context)
+                        val result = importer.importFromStream(contentLength, { p: ImportProgress ->
+                            val mb = p.bytesWritten / (1024 * 1024)
+                            val pct = if (p.totalBytes > 0) ((p.bytesWritten * 100) / p.totalBytes).coerceIn(0, 100) else 0
+                            onState("正在写入警用库：$pct%（$mb MB · ${p.currentFile}）")
+                        }) {
+                            BoundedInputStream(input, contentLength)
+                        }
+                        result.onSuccess {
+                            writeResponse(output, 200, "OK", "text/plain; charset=utf-8", "警用电台扩展包导入成功！".toByteArray())
+                        }.onFailure { err ->
+                            val msg = err.message ?: "导入失败"
+                            writeResponse(output, 400, "Bad Request", "text/plain; charset=utf-8", msg.toByteArray())
+                        }
+                        onDone(result)
+                    } finally {
+                        uploading.set(false)
                     }
-                    onDone(result)
                 }
                 else -> {
                     writeResponse(output, 404, "Not Found", "text/plain; charset=utf-8", "Not Found".toByteArray())
@@ -236,7 +251,7 @@ internal class TvPoliceUploadServer(
             <body>
               <div class="card">
                 <h1>EchoSub · 警用电台扩展包</h1>
-                <p>选择电脑或手机中的 <b>police_pack.zip</b>（约 1.87 GB），将直接流式写入电视存储，无需占用双份空间。</p>
+                <p>选择电脑或手机中的 <b>police_pack.zip</b>，将直接流式写入电视存储，无需占用双份空间。</p>
                 <input id="file" type="file" accept=".zip,application/zip" />
                 <button id="btn">开始上传并安装</button>
                 <div class="bar" id="bar"><div id="fill"></div></div>

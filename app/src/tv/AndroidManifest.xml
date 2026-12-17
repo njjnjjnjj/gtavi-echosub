@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
         tools:ignore="ScopedStorage" />
@@ -15,7 +16,6 @@
 
     <application android:label="@string/tv_subtitle_app_name"
         android:banner="@drawable/tv_banner" tools:replace="android:label">
-        <activity android:name=".MainActivity" tools:node="remove" />
         <activity android:name=".tv.TvSubtitleActivity" android:exported="true"
             android:theme="@style/Theme.EchoSub.TV"
             android:screenOrientation="landscape">
@@ -38,5 +38,12 @@
         <service android:name=".tv.TvSubtitleService"
             android:exported="false"
             android:foregroundServiceType="microphone" />
+        <receiver android:name=".tv.TvBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

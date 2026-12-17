@@ -1,7 +1,10 @@
 package com.gtaviradio.subtitles.tv
 
 import android.content.Context
+import android.content.Intent
+import android.content.SharedPreferences
 import android.database.ContentObserver
+import android.media.tv.TvContract
 import android.media.tv.TvInputInfo
 import android.media.tv.TvInputManager
 import android.os.Build
@@ -27,8 +30,15 @@ internal data class HdmiInput(
 
     companion object {
         private const val INPUT_SETTING = "current_source_for_tvplayer"
+        const val KEY_LAST_INPUT = "last_hdmi_input"
         private val portPattern = Regex("""(?i)HDMI[ _-]*([1-9]\d*)\b""")
         fun number(name: String) = portPattern.find(name)?.groupValues?.get(1)?.toIntOrNull()
+
+        fun lastInputKey(prefs: SharedPreferences): String? = prefs.getString(KEY_LAST_INPUT, null)
+
+        fun saveLastInputKey(prefs: SharedPreferences, key: String) {
+            prefs.edit().putString(KEY_LAST_INPUT, key).apply()
+        }
 
         fun detect(manufacturer: String, device: String, model: String, sdk: Int): HdmiInput? = when {
             !manufacturer.equals("Xiaomi", ignoreCase = true) -> null
@@ -97,6 +107,57 @@ internal data class HdmiInput(
         sourceId != null || inputs.filterNot { it.unavailable }.singleOrNull()?.key == key
 
     fun isSelected(context: Context) = sourceId == null || active(context) == sourceId
+
+    fun switchTo(context: Context): Boolean {
+        val srcId = sourceId
+        if (srcId != null) {
+            runCatching {
+                Settings.System.putInt(context.contentResolver, INPUT_SETTING, srcId)
+            }
+        }
+        val inputId = id
+        val candidates = buildList {
+            if (inputId != null) {
+                add(
+                    Intent(Intent.ACTION_VIEW, TvContract.buildChannelUriForPassthroughInput(inputId))
+                        .putExtra(TvInputInfo.EXTRA_INPUT_ID, inputId)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                add(
+                    Intent(Intent.ACTION_VIEW, TvContract.buildChannelsUriForInput(inputId))
+                        .putExtra(TvInputInfo.EXTRA_INPUT_ID, inputId)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                add(
+                    Intent("com.android.tv.action.VIEW_INPUT")
+                        .putExtra(TvInputInfo.EXTRA_INPUT_ID, inputId)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+            if (srcId != null) {
+                add(
+                    Intent().setClassName("com.xiaomi.mitv.tvplayer", "com.xiaomi.mitv.tvplayer.MainActivity")
+                        .putExtra("input_source", srcId)
+                        .putExtra("source_id", srcId)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+                add(
+                    Intent("com.xiaomi.mitv.tvplayer.action.SWITCH_SOURCE")
+                        .putExtra("input_source", srcId)
+                        .putExtra("source_id", srcId)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+        for (intent in candidates) {
+            val started = runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (started) return true
+        }
+        return false
+    }
 
     fun observeSelection(context: Context) = observe(context).map { inputs ->
         inputs.any { it.key == key && !it.unavailable } && isSelected(context)

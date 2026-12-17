@@ -6,6 +6,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRouting
 import android.media.MediaRecorder
 import android.os.Build
 import android.os.SystemClock
@@ -13,22 +14,82 @@ import android.util.Log
 import com.gtaviradio.subtitles.audio.CaptureStreamInput
 import com.gtaviradio.subtitles.audio.CaptureStreamListener
 import com.gtaviradio.subtitles.audio.CaptureTier
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal class HdmiAudioCapture(private val context: Context, private val port: HdmiInput) : CaptureStreamInput {
+    private class TransientCaptureException(message: String) : RuntimeException(message)
+
     @Volatile private var recording: AudioRecord? = null
+    private val stopped = AtomicBoolean(false)
 
     @SuppressLint("MissingPermission")
     override fun runCaptureLoop(listener: CaptureStreamListener) {
-        try {
-            capture(listener)
-        } catch (failure: RuntimeException) {
-            Log.w(TAG, "${port.label} capture unavailable", failure)
-            listener.onCaptureFatal(failure.message ?: "${port.label} 录音失败")
+        stopped.set(false)
+        var backoffMs = RETRY_MIN_MS
+        var alerting = false
+
+        while (!stopped.get() && !Thread.currentThread().isInterrupted) {
+            try {
+                captureOnce(listener) {
+                    if (alerting) {
+                        alerting = false
+                        backoffMs = RETRY_MIN_MS
+                        listener.onCaptureAlert(false, "")
+                    }
+                }
+                // Normal exit (stopped or input deselected)
+                if (alerting) {
+                    listener.onCaptureAlert(false, "")
+                }
+                return
+            } catch (sec: SecurityException) {
+                Log.e(TAG, "${port.label} missing audio permission", sec)
+                listener.onCaptureFatal("缺少录音权限，请先在授权管理中完成授权")
+                return
+            } catch (transient: TransientCaptureException) {
+                if (stopped.get() || Thread.currentThread().isInterrupted || !port.isSelected(context)) {
+                    if (alerting) listener.onCaptureAlert(false, "")
+                    return
+                }
+                Log.w(TAG, "${port.label} transient capture drop: ${transient.message}, retrying in ${backoffMs}ms")
+                alerting = true
+                listener.onCaptureAlert(true, "${transient.message}，正在自动重连…")
+                if (!sleepInterruptibly(backoffMs)) {
+                    listener.onCaptureAlert(false, "")
+                    return
+                }
+                backoffMs = (backoffMs * 2).coerceAtMost(RETRY_MAX_MS)
+            } catch (failure: RuntimeException) {
+                if (stopped.get() || Thread.currentThread().isInterrupted || !port.isSelected(context)) {
+                    if (alerting) listener.onCaptureAlert(false, "")
+                    return
+                }
+                Log.w(TAG, "${port.label} capture error: ${failure.message}, retrying in ${backoffMs}ms", failure)
+                alerting = true
+                listener.onCaptureAlert(true, "音频通路异常，正在自动重连…")
+                if (!sleepInterruptibly(backoffMs)) {
+                    listener.onCaptureAlert(false, "")
+                    return
+                }
+                backoffMs = (backoffMs * 2).coerceAtMost(RETRY_MAX_MS)
+            }
         }
+        if (alerting) listener.onCaptureAlert(false, "")
+    }
+
+    private fun sleepInterruptibly(durationMs: Long): Boolean {
+        val end = SystemClock.elapsedRealtime() + durationMs
+        while (SystemClock.elapsedRealtime() < end) {
+            if (stopped.get() || Thread.currentThread().isInterrupted || !port.isSelected(context)) {
+                return false
+            }
+            SystemClock.sleep(minOf(200L, (end - SystemClock.elapsedRealtime()).coerceAtLeast(1L)))
+        }
+        return !stopped.get() && !Thread.currentThread().isInterrupted && port.isSelected(context)
     }
 
     @SuppressLint("MissingPermission")
-    private fun capture(listener: CaptureStreamListener) {
+    private fun captureOnce(listener: CaptureStreamListener, onHealthy: () -> Unit) {
         val audio = context.getSystemService(AudioManager::class.java)
         val devices = audio.getDevices(AudioManager.GET_DEVICES_INPUTS)
             .filter { it.type == AudioDeviceInfo.TYPE_HDMI }
@@ -37,8 +98,7 @@ internal class HdmiAudioCapture(private val context: Context, private val port: 
             HdmiInput.number(it.productName.toString()) == null && port.canUseSharedRoute(HdmiInput.list(context))
         }
         if (hdmi == null || !port.isSelected(context)) {
-            listener.onCaptureFatal("${port.label} 音频路由无法确认，请切到该输入并断开其他 HDMI 信号")
-            return
+            throw TransientCaptureException("${port.label} 音频路由等待恢复")
         }
 
         val channelMask = AudioFormat.CHANNEL_IN_STEREO
@@ -55,15 +115,29 @@ internal class HdmiAudioCapture(private val context: Context, private val port: 
             )))
         if (Build.VERSION.SDK_INT >= 31) builder.setContext(context)
         var recorder: AudioRecord? = null
+        var routingListener: AudioRouting.OnRoutingChangedListener? = null
         try {
             val input = builder.build()
             recorder = input
             recording = input
-            check(input.setPreferredDevice(hdmi)) { "HDMI 输入路由被拒绝" }
+            val routeLost = AtomicBoolean(false)
+            val onRouting = AudioRouting.OnRoutingChangedListener { router ->
+                val current = router.routedDevice
+                if (current != null && current.id != hdmi.id) {
+                    routeLost.set(true)
+                }
+            }
+            routingListener = onRouting
+            input.addOnRoutingChangedListener(onRouting, null)
+            if (!input.setPreferredDevice(hdmi)) {
+                throw TransientCaptureException("HDMI 输入路由暂不可用")
+            }
             input.startRecording()
             SystemClock.sleep(200)
-            check(input.routedDevice?.id == hdmi.id) { "实际录音路由不是选定的 HDMI" }
-            if (!port.isSelected(context) || Thread.currentThread().isInterrupted) return
+            if (input.routedDevice?.id != hdmi.id) {
+                throw TransientCaptureException("等待切换到 ${port.label} 音频路由")
+            }
+            if (!port.isSelected(context) || stopped.get() || Thread.currentThread().isInterrupted) return
 
             listener.onStreamStarted(CaptureTier(
                 id = "HDMI${port.port}", tierNum = 1, description = "${port.label} 数字音频",
@@ -74,25 +148,28 @@ internal class HdmiAudioCapture(private val context: Context, private val port: 
             ))
             Log.i(TAG, "${port.label}, input=${hdmi.id}, session=${input.audioSessionId}, PCM 48000 Hz stereo")
 
-            val stereo = ShortArray(3840)
+            // 960 stereo frames = 20 ms at 48 kHz; READ_BLOCKING avoids busy-polling and cuts wakeups.
+            val stereo = ShortArray(1920)
             val mono = ShortArray(stereo.size / 2)
             var measuredFrames = 0
             var measuredPeak = 0
+            var emptyIntervals = 0
+            var nextSelectionCheck = SystemClock.elapsedRealtime() + SELECTION_CHECK_MS
             var nextMeasurement = SystemClock.elapsedRealtime() + 2000
-            while (!Thread.currentThread().isInterrupted && port.isSelected(context)) {
-                if (input.routedDevice?.id != hdmi.id) {
-                    listener.onCaptureFatal("HDMI 音频路由已断开")
-                    return
+            while (!stopped.get() && !Thread.currentThread().isInterrupted && recording === input) {
+                if (routeLost.get()) {
+                    throw TransientCaptureException("HDMI 音频路由已中断")
                 }
-                val count = input.read(stereo, 0, stereo.size, AudioRecord.READ_NON_BLOCKING)
+                val count = input.read(stereo, 0, stereo.size, AudioRecord.READ_BLOCKING)
                 if (count < 0) {
-                    if (recording === input) listener.onCaptureFatal("HDMI 读取失败 ($count)")
+                    if (recording === input && !stopped.get()) {
+                        throw TransientCaptureException("HDMI 读取中断 ($count)")
+                    }
                     return
                 }
-                if (!port.isSelected(context) || recording !== input) return
-                if (input.routedDevice?.id != hdmi.id) {
-                    listener.onCaptureFatal("HDMI 音频路由已断开")
-                    return
+                if (recording !== input || stopped.get() || Thread.currentThread().isInterrupted) return
+                if (routeLost.get()) {
+                    throw TransientCaptureException("HDMI 音频路由已中断")
                 }
                 val frames = count / 2
                 for (i in 0 until frames) {
@@ -100,35 +177,51 @@ internal class HdmiAudioCapture(private val context: Context, private val port: 
                     mono[i] = sample.toShort()
                     measuredPeak = maxOf(measuredPeak, kotlin.math.abs(sample))
                 }
-                if (frames > 0 && recording === input) listener.onPcm16Frames(mono, frames)
+                if (frames > 0 && recording === input) {
+                    onHealthy()
+                    listener.onPcm16Frames(mono, frames)
+                }
                 measuredFrames += frames
                 val now = SystemClock.elapsedRealtime()
+                if (now >= nextSelectionCheck) {
+                    if (!port.isSelected(context)) return
+                    nextSelectionCheck = now + SELECTION_CHECK_MS
+                }
                 if (now >= nextMeasurement) {
+                    if (input.routedDevice?.id != hdmi.id) {
+                        throw TransientCaptureException("HDMI 音频路由已断开")
+                    }
                     if (direct == null && port.sourceId == null && !port.canUseSharedRoute(HdmiInput.list(context))) {
-                        listener.onCaptureFatal("无法确认 ${port.label} 的共享音频路由，已停止采集")
-                        return
+                        throw TransientCaptureException("${port.label} 共享音频路由变动")
                     }
                     val silenced = if (Build.VERSION.SDK_INT >= 29) {
                         input.activeRecordingConfiguration?.isClientSilenced
                     } else null
                     Log.d(TAG, "HDMI frames=$measuredFrames, peak=$measuredPeak, systemSilenced=$silenced")
                     if (measuredFrames == 0) {
-                        listener.onCaptureFatal("HDMI 没有音频帧，请检查信号源")
-                        return
+                        emptyIntervals++
+                        if (emptyIntervals >= 2) {
+                            throw TransientCaptureException("HDMI 信号暂未输出音频帧")
+                        }
+                    } else {
+                        emptyIntervals = 0
                     }
                     measuredFrames = 0
                     measuredPeak = 0
                     nextMeasurement = now + 2000
                 }
-                SystemClock.sleep(12)
             }
         } finally {
+            routingListener?.let { listenerRef ->
+                runCatching { recorder?.removeOnRoutingChangedListener(listenerRef) }
+            }
             recorder?.release()
             recording = null
         }
     }
 
     override fun stop() {
+        stopped.set(true)
         val active = recording
         recording = null
         runCatching { active?.stop() }
@@ -137,5 +230,8 @@ internal class HdmiAudioCapture(private val context: Context, private val port: 
     companion object {
         private const val TAG = "GameSubHdmi"
         private const val SAMPLE_RATE = 48000
+        private const val SELECTION_CHECK_MS = 250L
+        private const val RETRY_MIN_MS = 1000L
+        private const val RETRY_MAX_MS = 4000L
     }
 }
